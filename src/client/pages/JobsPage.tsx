@@ -4,6 +4,7 @@ import { Elapsed } from "../components/Elapsed.tsx";
 import { JobTable } from "../components/JobTable.tsx";
 import { StopButton } from "../components/RunStatus.tsx";
 import { StatusMark } from "../components/StatusMark.tsx";
+import { jobTitle } from "../format.ts";
 import { t } from "../i18n.ts";
 import { jobHref } from "../route.ts";
 
@@ -40,7 +41,7 @@ export function JobsPage({ runs, onChanged }: { runs: RunSummary[]; onChanged: (
             <li key={run.id}>
               <div className="active-job-main">
                 <p>
-                  <a href={jobHref(run.id)}>{t().kind[run.kind]}</a>{" "}
+                  <a href={jobHref(run.id)}>{jobTitle(run)}</a>{" "}
                   <a href={`#/${run.repo}/${run.prNumber}`}>
                     {run.repo}#{run.prNumber}
                   </a>{" "}
@@ -84,7 +85,14 @@ export function JobsPage({ runs, onChanged }: { runs: RunSummary[]; onChanged: (
         {finished.length === 0 ? (
           <p className="muted">{text.empty}</p>
         ) : (
-          <JobTable runs={finished} showPull />
+          <JobTable
+            runs={finished}
+            showPull
+            onFix={(next) => {
+              onChanged();
+              window.location.hash = jobHref(next.id);
+            }}
+          />
         )}
       </section>
     </div>

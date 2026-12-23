@@ -67,6 +67,7 @@ export const api = {
   log: (id: string, after: number) =>
     json<RunLogResponse>("GET", `/api/runs/${id}/log?after=${after}`),
   rerun: (id: string) => json<Run>("POST", `/api/runs/${id}/rerun`),
+  fix: (id: string) => json<Run>("POST", `/api/runs/${id}/fix`),
   removeRun: (id: string) => request("DELETE", `/api/runs/${id}`),
   run: (id: string) => json<Run>("GET", `/api/runs/${id}`),
   cancel: (id: string) => request("POST", `/api/runs/${id}/cancel`),

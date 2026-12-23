@@ -1,4 +1,4 @@
-import { isActive } from "../../shared/types.ts";
+import { isActive, type Run } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { ConfirmButton } from "../components/ConfirmButton.tsx";
 import { ContactSheet } from "../components/ContactSheet.tsx";
@@ -25,6 +25,10 @@ export function JobPage({ id, onChanged }: { id: string; onChanged: () => void }
     );
   }
   const active = isActive(run.status);
+  const open = (next: Run): void => {
+    onChanged();
+    window.location.hash = jobHref(next.id);
+  };
   return (
     <div className="page">
       <header className="page-head">
@@ -44,6 +48,7 @@ export function JobPage({ id, onChanged }: { id: string; onChanged: () => void }
           reload();
           onChanged();
         }}
+        onFix={open}
       />
       {run.instruction !== "" && (
         <p className="prose">
@@ -58,13 +63,7 @@ export function JobPage({ id, onChanged }: { id: string; onChanged: () => void }
           <button
             type="button"
             disabled={action.busy}
-            onClick={() =>
-              void action.run(async () => {
-                const next = await api.rerun(run.id);
-                onChanged();
-                window.location.hash = jobHref(next.id);
-              })
-            }
+            onClick={() => void action.run(async () => open(await api.rerun(run.id)))}
           >
             {text.rerun}
           </button>

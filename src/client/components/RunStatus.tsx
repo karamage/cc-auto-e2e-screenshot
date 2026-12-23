@@ -1,31 +1,37 @@
 import { type ReactNode, useState } from "react";
-import { isActive, type Run } from "../../shared/types.ts";
+import { canFix, isActive, type Run } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useAction } from "../hooks.ts";
 import { t } from "../i18n.ts";
+import { jobTitle } from "../format.ts";
 import { Elapsed } from "./Elapsed.tsx";
 import { ErrorBox } from "./ErrorBox.tsx";
+import { FixButton } from "./FixButton.tsx";
 import { StatusMark } from "./StatusMark.tsx";
 
 /** 1 件のジョブの状態。どの段階にいて、いま何をしていて、テストがどこまで進んだかを出す */
 export function RunStatus({
   run,
   onChanged,
+  onFix,
   children,
 }: {
   run: Run;
   onChanged: () => void;
+  /** 直すジョブが始まったあとに呼ぶ */
+  onFix: (next: Run) => void;
   /** 見出しの右端に足すボタン */
   children?: ReactNode;
 }) {
   const text = t().run;
   const active = isActive(run.status);
+  const title = jobTitle(run);
   const tone =
     run.status === "failed" ? "bad" : run.status === "needs_attention" ? "warn" : undefined;
   return (
-    <section className="run-status" aria-label={t().kind[run.kind]}>
+    <section className="run-status" aria-label={title}>
       <header className="run-head">
-        <h2>{t().kind[run.kind]}</h2>
+        <h2>{title}</h2>
         <StatusMark run={run} />
         <dl>
           <div>
@@ -63,7 +69,10 @@ export function RunStatus({
 
       {run.message !== null && (
         <div className="notice" data-tone={tone}>
-          <p>{run.message}</p>
+          <div className="notice-head">
+            <p>{run.message}</p>
+            {canFix(run) && <FixButton key={run.id} run={run} primary onFix={onFix} />}
+          </div>
           {run.detail && (
             <details open={run.status === "needs_attention"}>
               <summary>{t().detail}</summary>

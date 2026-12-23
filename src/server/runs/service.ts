@@ -1,5 +1,6 @@
 import type { Lang } from "../../shared/i18n.ts";
 import {
+  canFix,
   fullName,
   isActive,
   type LaunchConfig,
@@ -45,7 +46,14 @@ export class RunService {
 
   constructor(private readonly deps: RunServiceDeps) {}
 
-  async start(ref: RepoRef, prNumber: number, input: StartRunInput, lang: Lang): Promise<Run> {
+  /** failed は、AI に直させる失敗したジョブ */
+  async start(
+    ref: RepoRef,
+    prNumber: number,
+    input: StartRunInput,
+    lang: Lang,
+    failed: Run | null = null,
+  ): Promise<Run> {
     const repo = this.deps.repos.get(ref);
     const key = `${fullName(repo)}#${prNumber}`;
     if (this.starting.has(key) || this.hasActive(repo, prNumber)) {
@@ -61,7 +69,9 @@ export class RunService {
         if (suite === null || suite.plan.shots.length === 0) throw noTests();
       }
       const pull = await new GitHubClient(this.deps.runner).viewPull(repo, prNumber);
-      if (pull.isFork && !input.allowFork) {
+      // 失敗したジョブと同じ先端なら、始めるときに確かめてある
+      const checked = input.allowFork || (failed !== null && failed.headSha === pull.headSha);
+      if (pull.isFork && !checked) {
         throw new ConflictError({
           ja: "fork からの PR です。書いた人のコードをこの PC で動かすことになるので、差分を確かめてから実行してください",
           en: "This PR comes from a fork. Running it executes its author's code on your computer, so check the diff first",
@@ -72,6 +82,7 @@ export class RunService {
         planned: plannedSteps(input.kind, {
           reviewTests: repo.settings.reviewTests,
           post: input.post,
+          fix: failed !== null,
         }),
         repo: fullName(repo),
         prNumber,
@@ -79,6 +90,7 @@ export class RunService {
         lang,
         instruction: input.instruction.trim(),
         fresh: input.fresh,
+        fixOf: failed?.id ?? null,
       });
       this.queue.push(run);
       this.pump();
@@ -101,6 +113,32 @@ export class RunService {
     const post = planned.includes("post");
     const input = { kind, instruction, fresh, post, allowFork: false };
     return await this.start({ owner, name }, prNumber, input, lang);
+  }
+
+  /** 失敗したジョブのログを AI に見せて直させ、失敗した段階からやり直す */
+  async fix(id: string, lang: Lang): Promise<Run> {
+    const { runs } = this.deps;
+    const run = runs.get(id);
+    if (!canFix(run)) {
+      throw new ConflictError({
+        ja: "AI で修正できるのは、テストの作成か実行に失敗したジョブだけです",
+        en: "Only jobs that failed while creating or running tests can be fixed with AI",
+      });
+    }
+    // 直す段階で止まったジョブのログには、もとの失敗が無い
+    const failed = run.step === "fix" && run.fixOf !== null ? runs.get(run.fixOf) : run;
+    const written = failed.step === "setup" || failed.step === "test";
+    const [owner = "", name = ""] = failed.repo.split("/");
+    const input: StartRunInput = {
+      // 書いてあるテストを直す。書き直しからは始めない
+      kind: written ? "test" : failed.kind,
+      instruction: written ? "" : failed.instruction,
+      // 見直しで失敗したなら、テストは書き直してある
+      fresh: failed.step !== "review" && failed.fresh,
+      post: failed.planned.includes("post"),
+      allowFork: false,
+    };
+    return await this.start({ owner, name }, failed.prNumber, input, lang, failed);
   }
 
   async remove(id: string): Promise<void> {
@@ -135,6 +173,8 @@ export class RunService {
     const [owner = "", name = ""] = run.repo.split("/");
     this.posting.add(id);
     try {
+      // 終わった直後は、実行の側がまだログを閉じていない
+      await this.active.get(id)?.done;
       await runs.openLog(id);
       await postEvidence(new GitHubClient(runner), runs, repos.get({ owner, name }), run);
       runs.update(run, { status: "succeeded", message: null, detail: null });

@@ -71,6 +71,10 @@ export function PullPage({
       reload();
       onRunChanged();
     });
+  const showNew = (): void => {
+    reload();
+    onRunChanged();
+  };
   const url = pull?.url ?? `https://github.com/${fullName(repo)}/pull/${prNumber}`;
   const tests = detail.data?.tests ?? null;
 
@@ -100,7 +104,7 @@ export function PullPage({
       {detail.error !== null && <ErrorBox error={detail.error} onRetry={reload} />}
       {action.error !== null && <ErrorBox error={action.error} />}
       {latest.data !== null && (
-        <RunStatus run={latest.data} onChanged={latest.reload}>
+        <RunStatus run={latest.data} onChanged={latest.reload} onFix={showNew}>
           <a className="button" href={jobHref(latest.data.id)}>
             {t().jobs.open}
           </a>
@@ -127,7 +131,7 @@ export function PullPage({
       {runs.length > 0 && (
         <section>
           <h2>{t().jobs.ofPull}</h2>
-          <JobTable runs={runs} showPull={false} />
+          <JobTable runs={runs} showPull={false} onFix={showNew} />
         </section>
       )}
     </div>

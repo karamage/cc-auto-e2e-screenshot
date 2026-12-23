@@ -1,4 +1,4 @@
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   effectiveVariants,
@@ -30,13 +30,16 @@ import { assertShotLimit, expectedShots, parsePlan } from "../e2e/plan.ts";
 import type { Playwright, PlaywrightRun } from "../e2e/playwright.ts";
 import { findFixedPort, readScripts } from "../e2e/port.ts";
 import {
-  buildJudgePrompt,
   buildLaunchPrompt,
+  buildRepairPrompt,
+  buildRetrySection,
   buildReviewPrompt,
   buildRevisePrompt,
   buildWritePrompt,
   formatFailedTest,
-  parseJudgement,
+  formatLog,
+  type JobLog,
+  parseRepair,
   parseReviewOutput,
   type PromptContext,
   READ_TOOLS,
@@ -52,16 +55,14 @@ import { lineReader } from "../lines.ts";
 import { GitWorkspace, setupMarker } from "../git/git.ts";
 import { GitHubClient, type PullView } from "../github/client.ts";
 import { parseLaunch } from "../repo-settings.ts";
-import { readOrNull } from "../store/files.ts";
+import { readOrNull, writeAtomic } from "../store/files.ts";
 import type { RunStore } from "../store/runs.ts";
 import type { PortPool } from "./ports.ts";
 import { postEvidence } from "./post.ts";
 
 const SETUP_TIMEOUT_MS = 30 * 60 * 1000;
-/** テストを直して流し直す回数の上限 */
-const MAX_FIXES = 2;
-/** 対象アプリが起動しないとき、起動のしかたを調べ直す回数の上限 */
-const MAX_LAUNCH_RETRIES = 2;
+/** claude にログの全体を読ませるファイル。失敗したジョブのディレクトリに置く */
+const LOG_FILE = "log.txt";
 
 export interface PipelineDeps {
   /** 中断の合図が付いた、この実行だけの runner */
@@ -92,8 +93,17 @@ export function noTests(): ConflictError {
   });
 }
 
-/** 対象アプリか、依存を入れるコマンドが動かなかった。起動のしかたを調べ直せば直ることがある */
-class LaunchFailure extends ExternalCommandError {}
+/** 失敗したジョブの、落ちたテスト。テストまで進んでいなければ、ジョブが止まった理由を 1 件の失敗とみなす */
+function lastFailure(run: Run): Omit<TestRound, "round" | "judgement"> {
+  const last = run.rounds.at(-1);
+  // 判定が付いているのは、そのジョブが直したもとの失敗
+  if (last !== undefined && last.judgement === null) return last;
+  const failed = {
+    ...{ title: run.message ?? "", error: run.detail ?? "" },
+    ...{ attachments: [], browserErrors: [] },
+  };
+  return { passed: [], failed: [failed], missingShots: [] };
+}
 
 /**
  * 1 件の PR に対する実行。worktree の用意からスクリーンショットを撮るまで、頼まれていれば PR に貼るまでを順に進める。
@@ -106,7 +116,8 @@ export class Pipeline {
   private readonly settings: RepoSettings;
   private readonly testDir: string;
   private launch: LaunchConfig | null;
-  private launchRetries = 0;
+  /** AI に直させる、失敗したジョブ */
+  private readonly failed: Run | null;
 
   constructor(
     private readonly deps: PipelineDeps,
@@ -118,6 +129,7 @@ export class Pipeline {
     this.claude = new ClaudeClient(deps.runner);
     this.settings = repo.settings;
     this.launch = repo.settings.launch;
+    this.failed = run.fixOf === null ? null : deps.runs.get(run.fixOf);
     this.testDir = deps.playwright.testDir(repo, run.prNumber);
   }
 
@@ -125,9 +137,9 @@ export class Pipeline {
     const { run, deps } = this;
     await restoreInterrupted(this.testDir);
     const { pull, dir, headSha } = await this.step("prepare", () => this.prepare());
-    const launch = await this.step("launch", () => this.resolveLaunch(dir));
+    let launch = await this.step("launch", () => this.resolveLaunch(dir));
 
-    const context = async (server: LaunchConfig["server"]): Promise<PromptContext> => ({
+    const context = async ({ server }: LaunchConfig): Promise<PromptContext> => ({
       repo: this.repo,
       prNumber: run.prNumber,
       prTitle: pull.title,
@@ -146,27 +158,33 @@ export class Pipeline {
     } else {
       deps.runs.update(run, { variants: effectiveVariants(this.settings.variants) });
       const written = await this.step("write", async () =>
-        this.updateTests(await context(launch.server), headSha),
+        this.updateTests(await context(launch), headSha),
       );
       if (written.plan.shots.length === 0) {
         deps.runs.update(run, { status: "skipped", message: written.plan.skipReason });
         return;
       }
-      if (this.settings.reviewTests && written.changed) {
-        await this.step("review", async () =>
-          this.reviewTests(await context(launch.server), headSha),
-        );
+      if (this.settings.reviewTests && (written.changed || this.failed?.step === "review")) {
+        await this.step("review", async () => this.reviewTests(await context(launch), headSha));
       }
       if (run.kind === "write") return;
     }
 
-    const used = await this.step("setup", async () => {
+    const { failed } = this;
+    if (run.planned.includes("fix") && failed !== null) {
+      launch = await this.step("fix", async () =>
+        keepOnFailure(this.testDir, async () =>
+          this.fix(dir, launch, await context(launch), failed),
+        ),
+      );
+    }
+    await this.step("setup", async () => {
       await deps.playwright.ensureInstalled(deps.runner, () =>
         this.note("Playwright と Chromium を入れます", "Installing Playwright and Chromium"),
       );
-      return await this.setup(dir, launch);
+      await this.setup(dir, launch);
     });
-    await this.step("test", () => this.test(dir, used, (l) => context(l.server)));
+    await this.step("test", () => this.test(dir, launch));
     const { suspectedBug } = run.plan as TestPlan;
     if (suspectedBug !== "") {
       throw new NeedsAttentionError(
@@ -251,66 +269,133 @@ export class Pipeline {
 
   /** 保存してあればそれを使い、無ければ claude に調べさせて保存する */
   private async resolveLaunch(dir: string): Promise<LaunchConfig> {
-    return this.launch ?? (await this.detectLaunch(dir, null));
+    return this.launch ?? (await this.detectLaunch(dir));
   }
 
-  private async detectLaunch(
-    dir: string,
-    failure: { launch: LaunchConfig; output: string } | null,
-  ): Promise<LaunchConfig> {
+  private async detectLaunch(dir: string): Promise<LaunchConfig> {
     this.note("アプリの起動のしかたを調べます", "Finding out how to run the app");
     const { repo, settings } = this;
+    const { instructions } = settings;
     const launch = await this.ask(
       dir,
       {
-        prompt: buildLaunchPrompt({
-          repo,
-          worktree: dir,
-          instructions: settings.instructions,
-          failure,
-        }),
+        prompt: await this.withFailure(
+          "launch",
+          buildLaunchPrompt({ repo, worktree: dir, instructions }),
+        ),
         allowedTools: READ_TOOLS,
       },
       parseLaunch,
     );
+    await this.useLaunch(launch);
+    return launch;
+  }
+
+  private async useLaunch(launch: LaunchConfig): Promise<void> {
     this.launch = launch;
-    await this.deps.saveLaunch(repo, launch);
+    await this.deps.saveLaunch(this.repo, launch);
     this.note(
       `準備: ${launch.setup ?? "（なし）"} / 起動: ${launch.server.command}`,
       `Setup: ${launch.setup ?? "(none)"} / Start: ${launch.server.command}`,
     );
+  }
+
+  /** 失敗したジョブのログの全体をファイルに書き出し、claude に見せる形にする */
+  private async jobLog(failed: Run): Promise<JobLog> {
+    const { runs } = this.deps;
+    const text = formatLog(await runs.readLog(failed.id, 0));
+    const file = join(runs.dir(failed.id), LOG_FILE);
+    await writeAtomic(file, text);
+    return { text, file };
+  }
+
+  /** この段階で失敗したジョブを直すなら、何が起きたかを指示に足す */
+  private async withFailure(step: RunStep, prompt: string): Promise<string> {
+    const { failed } = this;
+    if (failed === null || failed.step !== step) return prompt;
+    this.note(
+      "前に失敗したジョブのログを見せて、やり直させます",
+      "Trying again with the log of the failed job",
+    );
+    const { message, detail } = failed;
+    const log = await this.jobLog(failed);
+    const retry = buildRetrySection({ reason: message ?? "", detail: detail ?? "", log });
+    return `${prompt}\n\n${retry}`;
+  }
+
+  /**
+   * 準備かテストで失敗したジョブのログから原因を調べさせ、テストか起動のしかたを直させる。
+   * このあと使う起動のしかたを返す。直せないか、人が見て決めることなら投げる
+   */
+  private async fix(
+    dir: string,
+    launch: LaunchConfig,
+    context: PromptContext,
+    failed: Run,
+  ): Promise<LaunchConfig> {
+    const { run, testDir } = this;
+    this.note("失敗の原因をログから調べて直します", "Finding the cause in the log to fix it");
+    const failure = lastFailure(failed);
+    // 人が決めた起動のしかたは変えない
+    const manual = this.settings.launchSource === "manual";
+    const prompt = buildRepairPrompt({
+      ...context,
+      ...{ plan: run.plan as TestPlan, failed: failure.failed, missingShots: failure.missingShots },
+      ...{ launch: manual ? null : launch, log: await this.jobLog(failed) },
+    });
+    const before = await fingerprint(testDir);
+    const request = { prompt, allowedTools: writeTools(testDir) };
+    const { judgement, launch: fixed } = await this.ask(dir, request, parseRepair);
+    this.record({ ...failure, judgement });
+    const { cause, reason, evidence } = judgement;
+    const detail = [evidence, ...failure.failed.map(formatFailedTest)].filter(Boolean).join("\n\n");
+    if (cause === "product") {
+      throw new NeedsAttentionError(
+        this.say(
+          `PR の実装の不具合かもしれません。${reason}`,
+          `The PR itself may have a bug. ${reason}`,
+        ),
+        detail,
+      );
+    }
+    if (cause === "env") {
+      if (manual || fixed === null) {
+        throw new ExternalCommandError(
+          {
+            ja: `AI では直せない、環境の問題です: ${reason}`,
+            en: `The environment has a problem that the AI cannot fix: ${reason}`,
+          },
+          detail,
+        );
+      }
+      this.note(`起動のしかたを直しました: ${reason}`, `Fixed how the app is run: ${reason}`);
+      await this.useLaunch(fixed);
+      // 入れてある依存が壊れていることもあるので、起動のしかたが同じでも入れ直す
+      await rm(setupMarker(dir), { force: true });
+      return fixed;
+    }
+    if ((await fingerprint(testDir)) === before) {
+      throw new ExternalCommandError(
+        {
+          ja: `テストの不備と判定しましたが、直せませんでした。${reason}`,
+          en: `The tests were judged to be wrong but were not fixed. ${reason}`,
+        },
+        detail,
+      );
+    }
+    this.note(`テストを直しました: ${reason}`, `Fixed the tests: ${reason}`);
     return launch;
   }
 
-  /** 起動のしかたを人が決めたか、もう十分に調べ直したなら、失敗をそのまま投げる */
-  private async relaunch(
-    dir: string,
-    launch: LaunchConfig,
-    error: LaunchFailure,
-  ): Promise<LaunchConfig> {
-    if (this.settings.launchSource === "manual" || this.launchRetries >= MAX_LAUNCH_RETRIES) {
-      throw error;
-    }
-    this.launchRetries += 1;
-    this.note(
-      `${error.localized("ja")}。起動のしかたを調べ直します`,
-      `${error.localized("en")}. Looking for another way to run the app`,
-    );
-    return await this.detectLaunch(dir, { launch, output: error.detail ?? "" });
+  private record(round: Omit<TestRound, "round">): void {
+    const { rounds } = this.run;
+    this.deps.runs.update(this.run, {
+      rounds: [...rounds, { ...round, round: rounds.length + 1 }],
+    });
   }
 
-  /** 依存を入れる。動かなければ起動のしかたを調べ直す。実際に使った起動のしかたを返す */
-  private async setup(dir: string, launch: LaunchConfig): Promise<LaunchConfig> {
-    try {
-      await this.runSetup(dir, launch);
-      return launch;
-    } catch (error) {
-      if (!(error instanceof LaunchFailure)) throw error;
-      return await this.setup(dir, await this.relaunch(dir, launch, error));
-    }
-  }
-
-  private async runSetup(dir: string, launch: LaunchConfig): Promise<void> {
+  /** 依存を入れる */
+  private async setup(dir: string, launch: LaunchConfig): Promise<void> {
     await this.copyFiles(dir, launch.server.copyFiles);
     if (launch.setup === null) return;
     // 前の実行と同じ依存なら、入れたものが worktree に残っている
@@ -337,7 +422,7 @@ export class Pipeline {
     out.end();
     err.end();
     if (result.exitCode !== 0 || result.timedOut) {
-      throw new LaunchFailure(
+      throw new ExternalCommandError(
         {
           ja: `準備のコマンド（${launch.setup}）が失敗しました`,
           en: `The setup command (${launch.setup}) failed`,
@@ -404,7 +489,9 @@ export class Pipeline {
     }
     // 条件の設定を変えたあとは、同じ先端でもテストを直さないと新しい条件の分が撮れない
     const sameVariants = JSON.stringify(ctx.variants) === JSON.stringify(previous.variants);
-    if (previous.headSha === headSha && run.instruction === "" && sameVariants) {
+    // 見直しで失敗したジョブを直すときは、指示どおりに直したテストがもうある
+    const followed = run.instruction === "" || this.failed?.step === "review";
+    if (previous.headSha === headSha && followed && sameVariants) {
       this.note(
         "PR は前にテストを書いたときから変わっていないので、そのまま使います",
         "The PR has not changed since the tests were written, so they are used as they are",
@@ -435,8 +522,9 @@ export class Pipeline {
     const { testDir } = this;
     const plan = await keepOnFailure(testDir, async () => {
       if (empty) await resetDir(testDir);
-      const request = { prompt, allowedTools: writeTools(testDir) };
+      const allowedTools = writeTools(testDir);
       const parse = (value: unknown): TestPlan => this.checkPlan(parsePlan(value));
+      const request = { prompt: await this.withFailure("write", prompt), allowedTools };
       return await this.savePlan(await this.ask(worktree, request, parse), headSha);
     });
     return { plan, changed: true };
@@ -449,15 +537,14 @@ export class Pipeline {
   }
 
   private async applyReview(ctx: PromptContext, plan: TestPlan, headSha: string): Promise<void> {
-    const review = await this.ask(
-      ctx.worktree,
-      { prompt: buildReviewPrompt({ ...ctx, plan }), allowedTools: writeTools(this.testDir) },
-      (value) => {
-        const result = parseReviewOutput(value);
-        this.checkPlan(result.plan);
-        return result;
-      },
-    );
+    const allowedTools = writeTools(this.testDir);
+    const parse = (value: unknown): ReturnType<typeof parseReviewOutput> => {
+      const result = parseReviewOutput(value);
+      this.checkPlan(result.plan);
+      return result;
+    };
+    const prompt = await this.withFailure("review", buildReviewPrompt({ ...ctx, plan }));
+    const review = await this.ask(ctx.worktree, { prompt, allowedTools }, parse);
     if (review.plan.shots.length === 0) {
       // 書いた側は撮る場面があると判断している。見直しで全部消すのは行きすぎなので、元の plan を使う
       this.note(
@@ -493,127 +580,57 @@ export class Pipeline {
     return plan;
   }
 
-  /** テストを流し、落ちたら claude に原因を見させる。テストの不備なら直させて流し直す */
-  private async test(
-    dir: string,
-    initial: LaunchConfig,
-    context: (launch: LaunchConfig) => Promise<PromptContext>,
-  ): Promise<void> {
-    const { run, deps, testDir } = this;
-    const plan = run.plan as TestPlan;
-    const expected = expectedShots(plan, run.variants);
-    const rounds: TestRound[] = [];
-    const record = (round: TestRound): void => {
-      rounds.push(round);
-      deps.runs.update(run, { rounds: [...rounds] });
-    };
-    let launch = initial;
-    let retriedForVite = false;
-
-    /* eslint-disable no-await-in-loop -- 各回は前の回の判定と修正を見てから流すので順に実行する */
-    for (let round = 1; ; ) {
-      const result = await this.playwright(dir, launch, round);
-      if (result.timedOut) {
-        throw new ExternalCommandError(
-          { ja: "テストが時間内に終わりませんでした", en: "The tests did not finish in time" },
-          result.output,
-        );
-      }
-      if (isServerFailure(result.report)) {
-        const failure = new LaunchFailure(
-          { ja: "対象アプリを起動できませんでした", en: "Could not start the app" },
-          [...(result.report?.errors ?? []), result.output].join("\n\n"),
-        );
-        launch = await this.setup(dir, await this.relaunch(dir, launch, failure));
-        continue;
-      }
-      const report = result.report as NonNullable<PlaywrightRun["report"]>;
-      const saved = new Set(await listNames(this.screenshotDir));
-      const missingShots = expected.filter((s) => !saved.has(s.file)).map((s) => s.file);
-      const failed = await this.collectFailures(report);
-
-      // 事前バンドルし直したあとはキャッシュに依存がそろうので、判定に回さず 1 度だけ流し直す
-      if (!retriedForVite && failed.some((f) => hasStaleViteDeps(f.browserErrors))) {
-        retriedForVite = true;
-        this.note(
-          "Vite が依存を事前バンドルし直していたため、もう一度流します",
-          "Vite was re-optimizing dependencies, so the tests run once more",
-        );
-        continue;
-      }
-      if (result.exitCode === 0 && failed.length === 0 && missingShots.length === 0) {
-        record({ round, passed: report.passed, failed, missingShots, judgement: null });
-        deps.runs.update(run, { shots: expected, shotCount: expected.length });
-        this.note(
-          `スクリーンショットを ${expected.length} 枚撮りました`,
-          `Captured ${expected.length} screenshots`,
-        );
-        return;
-      }
+  /** テストを流して撮る */
+  private async test(dir: string, launch: LaunchConfig): Promise<void> {
+    const { run, deps } = this;
+    const expected = expectedShots(run.plan as TestPlan, run.variants);
+    let { result, failed } = await this.runTests(dir, launch);
+    // 事前バンドルし直したあとはキャッシュに依存がそろうので、1 度だけ流し直す
+    if (failed.some((f) => hasStaleViteDeps(f.browserErrors))) {
       this.note(
-        `${round} 回目: 失敗 ${failed.length} 件、足りないスクリーンショット ${missingShots.length} 枚`,
-        `Round ${round}: ${failed.length} failed, ${missingShots.length} screenshots missing`,
+        "Vite が依存を事前バンドルし直していたため、もう一度流します",
+        "Vite was re-optimizing dependencies, so the tests run once more",
       );
-      if (round > MAX_FIXES) {
-        record({ round, passed: report.passed, failed, missingShots, judgement: null });
-        throw new NeedsAttentionError(
-          this.say(
-            `テストを ${MAX_FIXES} 回直しても通りませんでした`,
-            `The tests still fail after ${MAX_FIXES} fixes`,
-          ),
-          failed.map(formatFailedTest).join("\n\n"),
-        );
-      }
-
-      const before = await fingerprint(testDir);
-      const judgement = await this.ask(
-        dir,
-        {
-          prompt: buildJudgePrompt({
-            ...(await context(launch)),
-            plan,
-            failed,
-            missingShots,
-            output: result.output,
-          }),
-          allowedTools: writeTools(testDir),
-          // 失敗したときのスクリーンショットを見せる
-          addDirs: [this.runDir],
-        },
-        parseJudgement,
-      );
-      record({ round, passed: report.passed, failed, missingShots, judgement });
-      if (judgement.cause === "product") {
-        throw new NeedsAttentionError(
-          this.say(
-            `PR の実装の不具合かもしれません。${judgement.reason}`,
-            `The PR itself may have a bug. ${judgement.reason}`,
-          ),
-          [judgement.evidence, ...failed.map(formatFailedTest)].filter(Boolean).join("\n\n"),
-        );
-      }
-      if (judgement.cause === "env") {
-        throw new ExternalCommandError(
-          {
-            ja: `実行する環境に問題があります: ${judgement.reason}`,
-            en: `The environment has a problem: ${judgement.reason}`,
-          },
-          result.output,
-        );
-      }
-      if ((await fingerprint(testDir)) === before) {
-        throw new NeedsAttentionError(
-          this.say(
-            `テストの不備と判定しましたが、直せませんでした。${judgement.reason}`,
-            `The tests were judged to be wrong but were not fixed. ${judgement.reason}`,
-          ),
-          failed.map(formatFailedTest).join("\n\n"),
-        );
-      }
-      this.note(`テストを直しました: ${judgement.reason}`, `Fixed the tests: ${judgement.reason}`);
-      round += 1;
+      ({ result, failed } = await this.runTests(dir, launch));
     }
-    /* eslint-enable no-await-in-loop */
+    const saved = new Set(await listNames(this.screenshotDir));
+    const missingShots = expected.filter((s) => !saved.has(s.file)).map((s) => s.file);
+    this.record({ passed: result.report?.passed ?? [], failed, missingShots, judgement: null });
+    if (result.exitCode !== 0 || failed.length > 0 || missingShots.length > 0) {
+      throw new ExternalCommandError(
+        {
+          ja: `テストが通りませんでした（失敗 ${failed.length} 件、撮れなかった画像 ${missingShots.length} 枚）`,
+          en: `The tests did not pass (${failed.length} failed, ${missingShots.length} screenshots missing)`,
+        },
+        failed.map(formatFailedTest).join("\n\n") || result.output,
+      );
+    }
+    deps.runs.update(run, { shots: expected, shotCount: expected.length });
+    this.note(
+      `スクリーンショットを ${expected.length} 枚撮りました`,
+      `Captured ${expected.length} screenshots`,
+    );
+  }
+
+  /** 1 回流す。結果が出る前に終わったら投げる */
+  private async runTests(
+    dir: string,
+    launch: LaunchConfig,
+  ): Promise<{ result: PlaywrightRun; failed: FailedTest[] }> {
+    const result = await this.playwright(dir, launch);
+    if (result.timedOut) {
+      throw new ExternalCommandError(
+        { ja: "テストが時間内に終わりませんでした", en: "The tests did not finish in time" },
+        result.output,
+      );
+    }
+    if (result.report === null || isServerFailure(result.report)) {
+      throw new ExternalCommandError(
+        { ja: "対象アプリを起動できませんでした", en: "Could not start the app" },
+        [...(result.report?.errors ?? []), result.output].join("\n\n"),
+      );
+    }
+    return { result, failed: await this.collectFailures(result.report) };
   }
 
   private get runDir(): string {
@@ -624,11 +641,7 @@ export class Pipeline {
     return join(this.runDir, "screenshots");
   }
 
-  private async playwright(
-    dir: string,
-    launch: LaunchConfig,
-    round: number,
-  ): Promise<PlaywrightRun> {
+  private async playwright(dir: string, launch: LaunchConfig): Promise<PlaywrightRun> {
     const { testDir, settings, deps } = this;
     // 起動コマンドのポートが待つポートと違うと、起動の時間切れまで待ち続けることになる
     const fixed =
@@ -638,7 +651,7 @@ export class Pipeline {
     await writeReporter(testDir);
     deps.runs.update(this.run, { progress: null });
     return await deps.ports.use(fixed, async (port) => {
-      const outputDir = join(this.runDir, "results", `round-${round}`);
+      const outputDir = join(this.runDir, "results");
       const reportFile = reportPath(this.runDir);
       const { server } = launch;
       await writeFile(
@@ -706,7 +719,7 @@ export class Pipeline {
   /** claude をテストのディレクトリで呼ぶ。読むだけと決めた worktree を変えていたら失敗にする */
   private async ask<T>(
     worktree: string,
-    request: Pick<ClaudeRequest, "prompt" | "allowedTools"> & { addDirs?: string[] },
+    request: Pick<ClaudeRequest, "prompt" | "allowedTools">,
     parse: (value: unknown) => T,
   ): Promise<T> {
     const { deps, run, testDir } = this;
@@ -719,7 +732,8 @@ export class Pipeline {
         cwd: testDir,
         prompt: request.prompt,
         allowedTools: request.allowedTools,
-        addDirs: [worktree, ...(request.addDirs ?? [])],
+        // 失敗したジョブのディレクトリには、ログと、失敗したときのスクリーンショットがある
+        addDirs: [worktree, ...(this.failed === null ? [] : [deps.runs.dir(this.failed.id)])],
         model: this.settings.model,
         onLine: ({ kind, text }) => {
           // パスは長く、どれも同じところから始まるので縮める

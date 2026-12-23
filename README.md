@@ -23,7 +23,7 @@ Writing the tests, running them, and posting to the PR are separate steps, so yo
 **Create tests**
 
 1. **Fetch the PR** into a git worktree that only this app uses. Your own working files and branches are not touched.
-2. **Find out how to run the app.** On the first run, Claude reads the repository and works out the setup and start commands. They are saved, and you can edit them.
+2. **Find out how to run the app.** On the first run, Claude reads the repository and works out the setup and start commands. They are saved, and you can edit them. Claude never changes the ones you edited.
 3. **Write the tests.** Claude reads the diff, decides which screens a reviewer needs to see, and writes Playwright tests for them. API calls to servers outside the app are mocked.
 4. **Review the tests.** A second Claude session looks for missing screens and wrong mocks. You can turn this off.
 
@@ -32,9 +32,17 @@ The PR page then lists every screen with the steps, the checks, and the data it 
 **Run**
 
 1. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
-2. **Run and capture.** If a test fails, Claude decides whether the test, the PR or the environment is to blame. It fixes test problems and tries again, up to twice.
+2. **Run and capture.** The app is started, and the tests take the screenshots.
 
 The PR page then shows the screenshots.
+
+**When something fails**
+
+A **Fix with AI** button appears next to the failed job. The AI does nothing until you press it. Claude then reads the log of the failed job, finds the cause, fixes it once, and tries again. If it fails again, you can press the button again.
+
+- If writing the tests failed, Claude writes them again, taking the reason into account.
+- If the dependencies cannot be installed, the app does not start, or a test fails, Claude decides whether the tests, the PR or the environment is to blame. It fixes the tests, or the way the app is run (setup and start commands, environment variables, and so on).
+- If the PR seems to have a bug, or no change to the way the app is run would help, it changes nothing and tells you why.
 
 **Post to PR**
 

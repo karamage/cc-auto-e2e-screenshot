@@ -204,6 +204,10 @@ export function createApp(deps: AppDeps): Hono {
     c.json(await service.rerun(c.req.param("id"), requestLang(c)), 201),
   );
 
+  app.post("/api/runs/:id/fix", async (c) =>
+    c.json(await service.fix(c.req.param("id"), requestLang(c)), 201),
+  );
+
   app.post("/api/runs/:id/cancel", (c) => {
     service.cancel(c.req.param("id"));
     return c.body(null, 204);

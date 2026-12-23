@@ -1,4 +1,12 @@
 import type { Lang } from "../shared/i18n.ts";
+import type { RunSummary } from "../shared/types.ts";
+import { t } from "./i18n.ts";
+
+/** ジョブの種類。失敗を直すジョブなら、そのことも添える */
+export function jobTitle(run: RunSummary): string {
+  const kind = t().kind[run.kind];
+  return run.fixOf === null ? kind : t().jobs.fixing(kind);
+}
 
 export function formatWhen(iso: string, lang: Lang): string {
   return new Date(iso).toLocaleString(lang === "ja" ? "ja-JP" : "en-US", {

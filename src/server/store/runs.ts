@@ -21,10 +21,10 @@ const MAX_RUNS = 100;
 
 export function toSummary(run: Run): RunSummary {
   const { id, kind, repo, prNumber, prTitle, status, step, activity, message, headSha } = run;
-  const { costUsd, createdAt, startedAt, finishedAt, postedAt, shotCount } = run;
+  const { costUsd, createdAt, startedAt, finishedAt, postedAt, shotCount, fixOf } = run;
   return {
     ...{ id, kind, repo, prNumber, prTitle, status, step, activity, message, headSha },
-    ...{ costUsd, createdAt, startedAt, finishedAt, postedAt, shotCount },
+    ...{ costUsd, createdAt, startedAt, finishedAt, postedAt, shotCount, fixOf },
   };
 }
 
@@ -37,6 +37,7 @@ export interface NewRun {
   lang: Lang;
   instruction: string;
   fresh: boolean;
+  fixOf: string | null;
 }
 
 /**
@@ -73,7 +74,8 @@ export class RunStore {
       const text = await readOrNull(join(this.dir(id), "run.json"));
       if (text === null) continue;
       try {
-        const run = JSON.parse(text) as Run;
+        // fixOf は 0.2.0 の記録に無い
+        const run = { fixOf: null, ...JSON.parse(text) } as Run;
         // 0.1.0 の記録は形が違い、画面に出せない
         if (!Array.isArray(run.steps)) continue;
         this.runs.set(id, run);

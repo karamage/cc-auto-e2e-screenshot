@@ -144,7 +144,7 @@ export interface ShotFile {
   file: string;
 }
 
-/** テストが落ちた原因。test は直して流し直し、product は人に知らせ、env は失敗にする */
+/** テストが落ちた原因。AI に直させるとき、test ならテストを、env なら起動のしかたを直す。product は人に知らせる */
 export const CAUSES = ["test", "product", "env"] as const;
 export type Cause = (typeof CAUSES)[number];
 
@@ -164,17 +164,27 @@ export interface FailedTest {
   browserErrors: string[];
 }
 
-/** テストの 1 回の実行 */
+/** テストの 1 回の実行。AI に直させるジョブでは、直すもとになった失敗が最初に入る */
 export interface TestRound {
   round: number;
   passed: string[];
   failed: FailedTest[];
   missingShots: string[];
-  /** 通った回と、判定しなかった最後の回は null */
+  /** AI に原因を調べさせていなければ null */
   judgement: Judgement | null;
 }
 
-export const RUN_STEPS = ["prepare", "launch", "write", "review", "setup", "test", "post"] as const;
+export const RUN_STEPS = [
+  "prepare",
+  "launch",
+  "write",
+  "review",
+  /** 前のジョブの失敗を AI に直させる */
+  "fix",
+  "setup",
+  "test",
+  "post",
+] as const;
 export type RunStep = (typeof RUN_STEPS)[number];
 
 /** write はテストを書くところまで、test は書いてあるテストを流して撮るところまで、all は両方を続けて行う */
@@ -183,17 +193,20 @@ export type RunKind = (typeof RUN_KINDS)[number];
 
 const STEPS_BY_KIND: Record<RunKind, readonly RunStep[]> = {
   write: ["prepare", "launch", "write", "review"],
-  test: ["prepare", "launch", "setup", "test", "post"],
-  all: RUN_STEPS,
+  test: ["prepare", "launch", "fix", "setup", "test", "post"],
+  all: ["prepare", "launch", "write", "review", "setup", "test", "post"],
 };
 
 /** この実行で通る段階。PR に貼るのは、続けて貼るよう頼まれたときだけ */
 export function plannedSteps(
   kind: RunKind,
-  options: { reviewTests: boolean; post: boolean },
+  options: { reviewTests: boolean; post: boolean; fix: boolean },
 ): RunStep[] {
   return STEPS_BY_KIND[kind].filter(
-    (step) => (step !== "review" || options.reviewTests) && (step !== "post" || options.post),
+    (step) =>
+      (step !== "review" || options.reviewTests) &&
+      (step !== "post" || options.post) &&
+      (step !== "fix" || options.fix),
   );
 }
 
@@ -233,7 +246,7 @@ export const RUN_STATUSES = [
   "succeeded",
   /** 画面に影響する変更が無く、撮らなかった */
   "skipped",
-  /** PR の実装の不具合らしいか、テストを直しても通らない */
+  /** PR の実装の不具合らしい */
   "needs_attention",
   "failed",
   "canceled",
@@ -265,6 +278,18 @@ export interface RunSummary {
   /** PR に貼った日時。貼っていなければ null */
   postedAt: string | null;
   shotCount: number;
+  /** 失敗を AI に直させるジョブなら、その失敗したジョブの id */
+  fixOf: string | null;
+}
+
+/** PR の取得と貼り付けの失敗は、テストや起動のしかたを直しても変わらない */
+const FIXABLE_STEPS: readonly (RunStep | null)[] = [
+  ...(["launch", "write", "review", "fix", "setup", "test"] as const),
+];
+
+/** 「AI で修正」を出すか */
+export function canFix(run: RunSummary): boolean {
+  return run.status === "failed" && FIXABLE_STEPS.includes(run.step);
 }
 
 export interface Run extends RunSummary {

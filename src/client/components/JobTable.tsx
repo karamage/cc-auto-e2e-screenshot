@@ -1,12 +1,21 @@
-import type { RunSummary } from "../../shared/types.ts";
-import { formatWhen } from "../format.ts";
+import { canFix, type Run, type RunSummary } from "../../shared/types.ts";
+import { formatWhen, jobTitle } from "../format.ts";
 import { getLang, t } from "../i18n.ts";
 import { jobHref } from "../route.ts";
 import { Elapsed } from "./Elapsed.tsx";
+import { FixButton } from "./FixButton.tsx";
 import { StatusMark } from "./StatusMark.tsx";
 
 /** 終わったものも含めたジョブの一覧。行の中の種類から、ログの画面に移る */
-export function JobTable({ runs, showPull }: { runs: RunSummary[]; showPull: boolean }) {
+export function JobTable({
+  runs,
+  showPull,
+  onFix,
+}: {
+  runs: RunSummary[];
+  showPull: boolean;
+  onFix: (next: Run) => void;
+}) {
   const text = t().jobs;
   return (
     <div className="table-wrap">
@@ -26,7 +35,7 @@ export function JobTable({ runs, showPull }: { runs: RunSummary[]; showPull: boo
             <tr key={run.id}>
               <td className="nowrap">{formatWhen(run.createdAt, getLang())}</td>
               <td className="nowrap">
-                <a href={jobHref(run.id)}>{t().kind[run.kind]}</a>
+                <a href={jobHref(run.id)}>{jobTitle(run)}</a>
               </td>
               {showPull && (
                 <td>
@@ -38,6 +47,7 @@ export function JobTable({ runs, showPull }: { runs: RunSummary[]; showPull: boo
               )}
               <td>
                 <StatusMark run={run} />
+                {canFix(run) && <FixButton run={run} onFix={onFix} />}
                 {run.message !== null && <span className="job-message">{run.message}</span>}
               </td>
               <td className="num">

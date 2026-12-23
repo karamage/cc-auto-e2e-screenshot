@@ -663,6 +663,24 @@ legend {
 .notice p {
   white-space: pre-wrap;
 }
+.notice-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  width: 100%;
+}
+.notice-head > p {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.fix {
+  white-space: nowrap;
+}
+td .fix {
+  margin-left: 10px;
+}
 .notice details {
   width: 100%;
 }

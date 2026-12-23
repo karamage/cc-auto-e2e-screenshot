@@ -205,22 +205,58 @@ test("画面に影響しない PR は、理由を残して撮らずに終える"
   expect(posted()).toBe(false);
 });
 
-test("テストの不備なら、claude に直させて流し直す", async () => {
+const prompts = (): string[] =>
+  runner.calls.filter((c) => c.cmd[0] === "claude").map((c) => c.opts.stdin ?? "");
+
+/** 「AI で修正」を押し、終わるまで待つ */
+async function fix(failed: Run): Promise<Run> {
+  await service.shutdown();
+  const run = await service.fix(failed.id, "ja");
+  while (isActive(run.status)) await Bun.sleep(2);
+  return run;
+}
+
+test("テストが落ちたら失敗で止め、AI で修正を頼まれたら、ログを見せて直させて流し直す", async () => {
   await configure();
-  answers = [writes(plan), writes({ cause: "test", reason: "セレクタの誤り" }, "fixed")];
-  results = ["fail", "pass"];
-  const run = await finish();
-  expect(run.status).toBe("succeeded");
+  answers = [writes(plan)];
+  results = ["fail"];
+  const failed = await finish();
+  expect([failed.status, failed.message]).toEqual([
+    "failed",
+    "テストが通りませんでした（失敗 1 件、撮れなかった画像 1 枚）",
+  ]);
+  expect(prompts()).toHaveLength(1);
+
+  answers = [writes({ cause: "test", reason: "セレクタの誤り" }, "fixed")];
+  results = ["pass"];
+  const run = await fix(failed);
+  expect([run.status, run.fixOf, run.message]).toEqual(["succeeded", failed.id, null]);
+  expect(run.steps.map((r) => r.step)).toEqual([
+    "prepare",
+    "launch",
+    "fix",
+    "setup",
+    "test",
+    "post",
+  ]);
   expect(run.rounds.map((r) => r.judgement?.cause ?? null)).toEqual(["test", null]);
+  expect(prompts()[1]).toContain("not visible");
+  expect(prompts()[1]).toContain("[output] [WebServer] ready");
+  expect(await readFile(join(runs.dir(failed.id), "log.txt"), "utf8")).toContain("$ npm ci");
+  await service.shutdown();
+  await expect(service.fix(run.id, "ja")).rejects.toThrow("失敗したジョブだけ");
 });
 
-test("PR の不具合と判定したら、貼らずに人に知らせる", async () => {
+test("PR の不具合と判定したら、テストを変えず、貼らずに人に知らせる", async () => {
   await configure();
-  answers = [writes(plan), { cause: "product", reason: "落ちる", evidence: "src/a.ts:1" }];
+  answers = [writes(plan, "good")];
   results = ["fail"];
-  const run = await finish();
+  const failed = await finish();
+  answers = [writes({ cause: "product", reason: "落ちる", evidence: "src/a.ts:1" }, "changed")];
+  const run = await fix(failed);
   expect(run.status).toBe("needs_attention");
   expect(run.detail).toContain("src/a.ts:1");
+  expect((await readSuite(testDir()))?.files[0]?.content).toBe("good");
   expect(posted()).toBe(false);
 });
 
@@ -236,35 +272,105 @@ test("claude が PR の不具合に気づいたら、撮るところで止め、
   expect(posted()).toBe(true);
 });
 
-test("テストの不備と言いながら直していなければ、流し直さない", async () => {
+test("直せなかったジョブからも、もとの失敗に戻って、もう一度直させられる", async () => {
   await configure();
-  answers = [writes(plan), { cause: "test", reason: "不明" }];
+  answers = [writes(plan)];
   results = ["fail"];
-  expect((await finish()).status).toBe("needs_attention");
+  const failed = await finish();
+  answers = [{ cause: "test", reason: "不明" }];
+  const stuck = await fix(failed);
+  expect([stuck.status, stuck.step]).toEqual(["failed", "fix"]);
+  answers = [writes({ cause: "test", reason: "x" }, "fixed")];
+  results = ["pass"];
+  const run = await fix(stuck);
+  expect([run.status, run.fixOf]).toEqual(["succeeded", failed.id]);
 });
 
-test("2 回直しても通らなければ、人に知らせる", async () => {
+test("アプリが起動しなければ失敗で止め、AI で修正を頼まれたら起動方法を直して保存する", async () => {
   await configure();
-  const fix = (n: number) => writes({ cause: "test", reason: "x" }, `fix ${n}`);
-  answers = [writes(plan), fix(1), fix(2)];
-  results = ["fail", "fail", "fail"];
-  const run = await finish();
-  expect(run.status).toBe("needs_attention");
-  expect(run.rounds).toHaveLength(3);
-});
-
-test("アプリが起動しなければ、起動方法を調べ直す。人が決めた起動方法は変えない", async () => {
-  const other = { ...launch, server: { ...launch.server, command: "npm start" } };
-  await configure();
-  answers = [writes(plan), other];
-  results = ["no-server", "pass"];
-  expect((await finish()).status).toBe("succeeded");
-  expect(repos.get(repo).settings.launch?.server.command).toBe("npm start");
-
-  await configure({ launchSource: "manual" });
+  answers = [writes(plan)];
   results = ["no-server"];
-  const run = await finish();
-  expect([run.status, run.message]).toEqual(["failed", "対象アプリを起動できませんでした"]);
+  const failed = await finish();
+  expect([failed.status, failed.message]).toEqual(["failed", "対象アプリを起動できませんでした"]);
+  expect(repos.get(repo).settings.launch).toEqual(launch);
+
+  const other = { ...launch, server: { ...launch.server, command: "npm start" } };
+  answers = [{ cause: "env", reason: "コマンドの誤り", launch: other }];
+  results = ["pass"];
+  const run = await fix(failed);
+  expect(run.status).toBe("succeeded");
+  expect(run.rounds[0]?.failed[0]?.title).toBe("対象アプリを起動できませんでした");
+  expect(repos.get(repo).settings.launch?.server.command).toBe("npm start");
+  // 起動方法を直したら、依存も入れ直す
+  expect(runner.lines.filter((line) => line === "sh -c npm ci")).toHaveLength(2);
+});
+
+test("直したあとに別の失敗が出たら、その失敗を次に直させる", async () => {
+  await configure();
+  answers = [writes(plan)];
+  results = ["no-server"];
+  const failed = await finish();
+  answers = [{ cause: "env", reason: "x", launch: { ...launch, setup: "npm install" } }];
+  runner.responses["sh -c npm install"] = { exitCode: 1, stderr: "no lock file" };
+  const second = await fix(failed);
+  expect([second.status, second.step]).toEqual(["failed", "setup"]);
+  answers = [{ cause: "env", reason: "x", launch }];
+  results = ["pass"];
+  const run = await fix(second);
+  expect([run.status, run.fixOf]).toEqual(["succeeded", second.id]);
+  expect(prompts().at(-1)).toContain("no lock file");
+});
+
+test("人が決めた起動方法は、AI で修正を頼まれても変えず、理由を伝える", async () => {
+  await configure({ launchSource: "manual" });
+  answers = [writes(plan)];
+  results = ["no-server"];
+  const failed = await finish();
+  const other = { ...launch, setup: "npm install" };
+  answers = [{ cause: "env", reason: "API_URL が要る", launch: other }];
+  const run = await fix(failed);
+  expect([run.status, run.message]).toEqual([
+    "failed",
+    "AI では直せない、環境の問題です: API_URL が要る",
+  ]);
+  expect(prompts()[1]).toContain("was set by a person");
+  expect(repos.get(repo).settings.launch).toEqual(launch);
+});
+
+test("テストの作成に失敗したジョブも、ログを見せて作り直させられる", async () => {
+  await configure();
+  answers = [plan];
+  const failed = await finish({ kind: "write", instruction: "x" });
+  expect([failed.status, failed.step]).toEqual(["failed", "write"]);
+  answers = [writes(plan)];
+  const run = await fix(failed);
+  expect([run.status, run.kind, run.instruction]).toEqual(["succeeded", "write", "x"]);
+  expect(prompts()[1]).toContain("spec がありません: list.spec.ts");
+});
+
+test("見直しで失敗したジョブを直すときは、書いたテストを残して見直しからやり直す", async () => {
+  await configure({ reviewTests: true });
+  const missing = { ...plan, shots: [{ ...plan.shots[0], specFile: "none.spec.ts" }] };
+  answers = [writes(plan), { ...missing, changes: "x" }];
+  const failed = await finish({ kind: "write", instruction: "x", fresh: true });
+  expect([failed.status, failed.step]).toEqual(["failed", "review"]);
+  answers = [{ ...plan, changes: "" }];
+  expect((await fix(failed)).status).toBe("succeeded");
+  expect(prompts()[2]).toContain("spec がありません: none.spec.ts");
+});
+
+test("fork の PR は、失敗したときと同じ先端のときだけ、確かめずに直せる", async () => {
+  await configure();
+  pull.isCrossRepository = true;
+  answers = [writes(plan)];
+  results = ["fail"];
+  const failed = await finish({ allowFork: true });
+  answers = [writes({ cause: "test", reason: "x" }, "fixed")];
+  results = ["fail"];
+  const run = await fix(failed);
+  expect(run.step).toBe("test");
+  pull.headRefOid = "b".repeat(40);
+  await expect(fix(run)).rejects.toThrow("fork");
 });
 
 test("claude が PR の worktree を変えたら止める", async () => {
@@ -320,7 +426,7 @@ test("実行中の PR は二重に実行せず、中止すると止まる", asyn
 test("前のプロセスで動いていた実行は、読み込んだときに失敗にする", async () => {
   const run = await runs.create({
     ...{ kind: "all", planned: [], repo: "acme/demo", prNumber: 1, prTitle: "T", lang: "ja" },
-    ...{ instruction: "", fresh: false },
+    ...{ instruction: "", fresh: false, fixOf: null },
   });
   runs.update(run, { status: "running" });
   await runs.flush();
