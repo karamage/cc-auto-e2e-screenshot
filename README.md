@@ -16,17 +16,26 @@ CC Auto E2E Screenshot is a desktop app for macOS and Linux. It uses the [Claude
 > [!NOTE]
 > This is an independent project, not affiliated with or endorsed by Anthropic. Screenshots are posted from **your** GitHub account, and Claude usage counts against **your** plan or API key.
 
-## What happens when you press Run
+## How it works
+
+Writing the tests and running them are separate jobs, so you can read what the tests do before anything runs. You can also chain them with one checkbox.
+
+**Create tests**
 
 1. **Fetch the PR** into a git worktree that only this app uses. Your own working files and branches are not touched.
 2. **Find out how to run the app.** On the first run, Claude reads the repository and works out the setup and start commands. They are saved, and you can edit them.
-3. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
-4. **Write the tests.** Claude reads the diff, decides which screens a reviewer needs to see, and writes Playwright tests for them. API calls to servers outside the app are mocked.
-5. **Review the tests.** A second Claude session looks for missing screens and wrong mocks. You can turn this off.
-6. **Run and capture.** If a test fails, Claude decides whether the test, the PR or the environment is to blame. It fixes test problems and tries again, up to twice.
-7. **Post the screenshots** to the PR description or as a comment. Posting again replaces the previous section and leaves the rest of the description as it is.
+3. **Write the tests.** Claude reads the diff, decides which screens a reviewer needs to see, and writes Playwright tests for them. API calls to servers outside the app are mocked.
+4. **Review the tests.** A second Claude session looks for missing screens and wrong mocks. You can turn this off.
 
-Nothing is posted if the PR seems to have a bug, if the tests still fail, or if someone pushed to the PR in the meantime. The app tells you why instead. If the PR changes nothing visible, the run ends without screenshots.
+The PR page then lists every screen with the steps, the checks, and the data it uses. The code is one click away. Ask for changes in your own words, or update the tests after a new push.
+
+**Run**
+
+1. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
+2. **Run and capture.** If a test fails, Claude decides whether the test, the PR or the environment is to blame. It fixes test problems and tries again, up to twice.
+3. **Post the screenshots** to the PR description or as a comment. Posting again replaces the previous section and leaves the rest of the description as it is.
+
+Nothing is posted if the PR seems to have a bug, if the tests still fail, or if someone pushed to the PR in the meantime. The app tells you why instead. If the PR changes nothing visible, no tests are written.
 
 ## Install
 
@@ -44,10 +53,12 @@ Playwright and Chromium are installed into the app's data directory on the first
 ## Use
 
 1. Press **Add repository** and enter `owner/repo`, a GitHub URL, or the path of a local clone. You can add as many as you like. Use a path if the app needs git-ignored files such as `.env.local` from your clone.
-2. Choose a pull request and press **Run**. You can add instructions, such as "also capture the error state".
-3. Watch the progress, or do something else. You get a notification when it finishes.
+2. Choose a pull request and press **Create tests**. You can add instructions, such as "also capture the error state".
+3. Read what the tests do, then press **Run**.
 
-Running the same PR again updates the existing tests instead of starting over.
+### Jobs
+
+While a job is in progress you can see its current step, what it is doing right now, and the state of each test. **Jobs** in the top bar lists the jobs of all repositories. Open one to read its log, filtered by progress, AI messages, AI actions, or command output. You can stop a job, run it again, or delete its record. Two jobs run at a time, and the rest wait in line. You get a notification when a job finishes.
 
 ### Repository settings
 

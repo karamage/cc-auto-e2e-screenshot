@@ -9,6 +9,14 @@ export function formatWhen(iso: string, lang: Lang): string {
   });
 }
 
+/** ログの時刻。15:04:05 */
+export function formatClock(iso: string): string {
+  const at = new Date(iso);
+  return [at.getHours(), at.getMinutes(), at.getSeconds()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+
 /** 125 秒なら 2:05、1 時間を超えたら 1:02:05 */
 export function formatElapsed(from: string, to: string | null, now = Date.now()): string {
   const end = to === null ? now : Date.parse(to);

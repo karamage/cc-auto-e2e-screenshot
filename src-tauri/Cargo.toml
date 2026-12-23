@@ -1,6 +1,6 @@
 [package]
 name = "cc-auto-e2e-screenshot"
-version = "0.1.0"
+version = "0.2.0"
 description = "A desktop app that writes E2E tests for a GitHub pull request, runs them, and posts the screenshots to the PR"
 license = "MIT"
 edition = "2021"

@@ -3,11 +3,13 @@ import {
   fullName,
   isActive,
   type LaunchConfig,
+  plannedSteps,
   type Repo,
   type RepoRef,
   type Run,
   type StartRunInput,
 } from "../../shared/types.ts";
+import { readSuite } from "../e2e/files.ts";
 import type { Playwright } from "../e2e/playwright.ts";
 import { AppError, ConflictError } from "../errors.ts";
 import { type CommandRunner, withSignal } from "../exec.ts";
@@ -15,7 +17,7 @@ import { GitHubClient } from "../github/client.ts";
 import type { RepoStore } from "../store/repos.ts";
 import type { RunStore } from "../store/runs.ts";
 import type { SystemActions } from "../system.ts";
-import { NeedsAttentionError, Pipeline } from "./pipeline.ts";
+import { NeedsAttentionError, noTests, Pipeline } from "./pipeline.ts";
 import type { PortPool } from "./ports.ts";
 import { postEvidence } from "./post.ts";
 
@@ -54,6 +56,10 @@ export class RunService {
     }
     this.starting.add(key);
     try {
+      if (input.kind === "test") {
+        const suite = await readSuite(this.deps.playwright.testDir(repo, prNumber));
+        if (suite === null || suite.plan.shots.length === 0) throw noTests();
+      }
       const pull = await new GitHubClient(this.deps.runner).viewPull(repo, prNumber);
       if (pull.isFork && !input.allowFork) {
         throw new ConflictError({
@@ -62,6 +68,8 @@ export class RunService {
         });
       }
       const run = await this.deps.runs.create({
+        kind: input.kind,
+        planned: plannedSteps(input.kind, repo.settings),
         repo: fullName(repo),
         prNumber,
         prTitle: pull.title,
@@ -81,6 +89,25 @@ export class RunService {
     return this.deps.runs
       .list({ repo: fullName(repo), prNumber })
       .some((run) => isActive(run.status) || this.posting.has(run.id));
+  }
+
+  /** 同じ内容でもう一度行う。fork の PR は、中身が変わっていることがあるので PR の画面から確かめ直す */
+  async rerun(id: string, lang: Lang): Promise<Run> {
+    const { repo, prNumber, kind, instruction, fresh } = this.deps.runs.get(id);
+    const [owner = "", name = ""] = repo.split("/");
+    const input = { kind, instruction, fresh, allowFork: false };
+    return await this.start({ owner, name }, prNumber, input, lang);
+  }
+
+  async remove(id: string): Promise<void> {
+    const run = this.deps.runs.get(id);
+    if (isActive(run.status) || this.posting.has(id)) {
+      throw new ConflictError({
+        ja: "実行中のジョブは消せません。先に止めてください",
+        en: "A running job cannot be deleted. Stop it first",
+      });
+    }
+    await this.deps.runs.remove(id);
   }
 
   /** 終わっている実行なら何もしない */
@@ -104,10 +131,12 @@ export class RunService {
     const [owner = "", name = ""] = run.repo.split("/");
     this.posting.add(id);
     try {
+      await runs.openLog(id);
       await postEvidence(new GitHubClient(runner), runs, repos.get({ owner, name }), run);
       runs.update(run, { status: "succeeded", message: null, detail: null });
       return run;
     } finally {
+      await runs.closeLog(id);
       this.posting.delete(id);
     }
   }
@@ -139,6 +168,7 @@ export class RunService {
     const { runs, repos, home, playwright, ports } = this.deps;
     runs.update(run, { status: "running", startedAt: new Date().toISOString() });
     try {
+      await runs.openLog(run.id);
       const [owner = "", name = ""] = run.repo.split("/");
       const repo = repos.get({ owner, name });
       const runner = withSignal(this.deps.runner, signal);
@@ -163,6 +193,8 @@ export class RunService {
         this.finish(run, { status: "failed", message, detail });
       }
     }
+    if (run.message !== null) runs.log(run, "note", run.message);
+    await runs.closeLog(run.id);
     await this.notify(run);
   }
 
@@ -174,20 +206,25 @@ export class RunService {
   }
 
   private finish(run: Run, patch: Partial<Run>): void {
-    this.deps.runs.update(run, { ...patch, finishedAt: new Date().toISOString() });
+    this.deps.runs.update(run, { activity: null, ...patch, finishedAt: new Date().toISOString() });
   }
 
   private async notify(run: Run): Promise<void> {
     if (run.status === "canceled") return;
     const ja = run.lang === "ja";
     const outcome = {
-      succeeded: run.postedAt
-        ? ja
-          ? "スクリーンショットを PR に貼りました"
-          : "Screenshots posted to the PR"
-        : ja
-          ? "スクリーンショットを撮りました"
-          : "Screenshots are ready",
+      succeeded:
+        run.kind === "write"
+          ? ja
+            ? "テストを作りました。内容を確かめて実行できます"
+            : "The tests are ready to check and run"
+          : run.postedAt
+            ? ja
+              ? "スクリーンショットを PR に貼りました"
+              : "Screenshots posted to the PR"
+            : ja
+              ? "スクリーンショットを撮りました"
+              : "Screenshots are ready",
       skipped: ja ? "画面に影響する変更はありませんでした" : "Nothing visible changed",
       needs_attention: ja ? "確認が必要です" : "Needs your attention",
       failed: ja ? "失敗しました" : "Failed",

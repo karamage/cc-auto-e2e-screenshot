@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isActive, type RepoSettings, type Run, type TestPlan } from "../../shared/types.ts";
+import {
+  isActive,
+  type RepoSettings,
+  type Run,
+  type StartRunInput,
+  type TestPlan,
+} from "../../shared/types.ts";
+import { readSuite } from "../e2e/files.ts";
 import { Playwright, PLAYWRIGHT_VERSION } from "../e2e/playwright.ts";
 import { FakeCommandRunner, type RunOptions } from "../exec.ts";
 import { RepoStore } from "../store/repos.ts";
@@ -24,7 +31,12 @@ const launch = {
   },
 };
 const plan: TestPlan = {
-  shots: [{ id: "list", title: "一覧", path: "/", steps: "", specFile: "list.spec.ts" }],
+  shots: [
+    {
+      ...{ id: "list", title: "一覧", path: "/", specFile: "list.spec.ts" },
+      ...{ steps: ["開く"], checks: ["一覧が出ている"], data: "" },
+    },
+  ],
   ...{ notes: "", skipReason: "", suspectedBug: "" },
 };
 
@@ -63,6 +75,9 @@ async function playwright(cmd: string[], opts: RunOptions) {
   const report = JSON.parse(/outputFile: (".*?") }/.exec(config)?.[1] ?? "") as string;
   const title = { file: "list.spec.ts", title: "一覧" };
   const failure = { errors: [{ message: "not visible" }], attachments: [] };
+  opts.onStdout?.('@@cc-auto-e2e {"type":"begin","tests":[{"id":"1","title":"一覧"}]}\n');
+  opts.onStdout?.("[WebServer] ready\n");
+  opts.onStdout?.(`@@cc-auto-e2e {"type":"end","id":"1","passed":${result === "pass"},"ms":5}\n`);
   if (result === "pass") {
     await writeFile(join(opts.env?.E2E_SCREENSHOT_DIR ?? "", "list__default.png"), "png");
   }
@@ -116,7 +131,7 @@ beforeEach(async () => {
     node: playwright,
   });
   repos = new RepoStore(join(home, "repos.json"));
-  runs = new RunStore(join(home, "runs"));
+  runs = new RunStore(join(home, "runs"), 0);
   await repos.add(repo, null, "main");
   service = new RunService({
     ...{ runner, home, repos, runs, playwright: new Playwright(home) },
@@ -135,8 +150,10 @@ async function configure(settings: Partial<RepoSettings> = {}): Promise<void> {
   await repos.update(repo, { ...base, launch, reviewTests: false, ...settings });
 }
 
-async function finish(input: { instruction?: string; fresh?: boolean } = {}): Promise<Run> {
-  const start = { instruction: "", fresh: false, allowFork: false, ...input };
+const input: StartRunInput = { kind: "all", instruction: "", fresh: false, allowFork: false };
+
+async function finish(patch: Partial<StartRunInput> = {}): Promise<Run> {
+  const start = { ...input, ...patch };
   const run = await service.start(repo, 1, start, "ja");
   while (isActive(run.status)) await Bun.sleep(2);
   return run;
@@ -150,7 +167,10 @@ test("起動方法を調べ、テストを書き、見直し、撮って、PR �
   const run = await finish();
   expect(run.message).toBeNull();
   expect(run.status).toBe("succeeded");
-  expect(run.doneSteps).toEqual(["prepare", "launch", "setup", "write", "review", "test", "post"]);
+  expect(run.steps.map((r) => r.step)).toEqual(run.planned);
+  expect(run.planned).toEqual(["prepare", "launch", "write", "review", "setup", "test", "post"]);
+  expect(run.steps.every((r) => r.finishedAt !== null)).toBe(true);
+  expect(run.activity).toBeNull();
   expect(run.costUsd).toBe(3);
   expect(repos.get(repo).settings.launch).toEqual(launch);
   const edit = runner.calls.find((call) => call.cmd.slice(0, 3).join(" ") === "gh pr edit");
@@ -287,7 +307,6 @@ test("実行中の PR は二重に実行せず、中止すると止まる", asyn
       return plan;
     },
   ];
-  const input = { instruction: "", fresh: false, allowFork: false };
   const run = await service.start(repo, 1, input, "ja");
   await expect(service.start(repo, 1, input, "ja")).rejects.toThrow("実行中");
   while (!runner.lines.some((line) => line.startsWith("claude"))) await Bun.sleep(1);
@@ -298,12 +317,100 @@ test("実行中の PR は二重に実行せず、中止すると止まる", asyn
 
 test("前のプロセスで動いていた実行は、読み込んだときに失敗にする", async () => {
   const run = await runs.create({
-    ...{ repo: "acme/demo", prNumber: 1, prTitle: "T", lang: "ja", instruction: "", fresh: false },
+    ...{ kind: "all", planned: [], repo: "acme/demo", prNumber: 1, prTitle: "T", lang: "ja" },
+    ...{ instruction: "", fresh: false },
   });
   runs.update(run, { status: "running" });
   await runs.flush();
-  const reloaded = new RunStore(join(home, "runs"));
+  const reloaded = new RunStore(join(home, "runs"), 0);
   await reloaded.load();
   expect(reloaded.get(run.id).status).toBe("failed");
   await reloaded.flush();
+});
+
+const testDir = (): string => join(home, "playwright", "tests", "acme__demo", "pr-1");
+
+test("作成だけを行うと、アプリを起動せずに終わり、何をするテストかを読める", async () => {
+  await configure();
+  answers = [writes(plan, 'test("一覧", () => {})')];
+  const run = await finish({ kind: "write" });
+  expect(run.status).toBe("succeeded");
+  expect(run.steps.map((r) => r.step)).toEqual(["prepare", "launch", "write"]);
+  expect(runner.lines).not.toContain("sh -c npm ci");
+  const suite = await readSuite(testDir());
+  expect(suite?.plan.shots[0]?.checks).toEqual(["一覧が出ている"]);
+  expect(suite?.headSha).toBe(HEAD);
+  expect(suite?.files.map((f) => f.path)).toEqual(["list.spec.ts"]);
+});
+
+test("実行だけを行うと、claude を呼ばずに、書いてあるテストを流して貼る", async () => {
+  await configure();
+  await expect(finish({ kind: "test" })).rejects.toThrow("先にテストを作ってください");
+  answers = [writes(plan)];
+  await finish({ kind: "write" });
+  results = ["pass"];
+  const run = await finish({ kind: "test" });
+  expect(run.status).toBe("succeeded");
+  expect(run.steps.map((r) => r.step)).toEqual(["prepare", "launch", "setup", "test", "post"]);
+  expect(run.progress?.tests).toEqual([{ id: "1", title: "一覧", status: "passed", ms: 5 }]);
+  expect(posted()).toBe(true);
+});
+
+test("作り直しに失敗したら、前のテストに戻す", async () => {
+  await configure();
+  answers = [writes(plan, "good")];
+  await finish({ kind: "write" });
+  answers = [
+    async (cwd) => {
+      await writeFile(join(cwd, "half.spec.ts"), "half");
+      worktreeStatus = " M src/a.ts";
+      return plan;
+    },
+  ];
+  expect((await finish({ kind: "write", fresh: true })).status).toBe("failed");
+  const suite = await readSuite(testDir());
+  expect(suite?.files).toEqual([{ path: "list.spec.ts", content: "good" }]);
+});
+
+test("書き換えの途中でアプリが落ちても、前のテストを見せて、それを実行する", async () => {
+  await configure();
+  answers = [writes(plan, "good")];
+  await finish({ kind: "write" });
+  await rename(testDir(), `${testDir()}.before`);
+  await mkdir(testDir());
+  await writeFile(join(testDir(), "half.spec.ts"), "half");
+  const good = [{ path: "list.spec.ts", content: "good" }];
+  expect((await readSuite(testDir()))?.files).toEqual(good);
+  results = ["pass"];
+  expect((await finish({ kind: "test" })).status).toBe("succeeded");
+  expect(await readdir(join(testDir(), ".."))).toEqual(["pr-1"]);
+  expect((await readSuite(testDir()))?.files).toEqual(good);
+});
+
+test("ログは終わったあとも、途中からでも読める", async () => {
+  await configure();
+  answers = [writes(plan)];
+  results = ["pass"];
+  const run = await finish();
+  await service.shutdown();
+  const log = await runs.readLog(run.id, 0);
+  expect(log.map((e) => e.seq)).toEqual(log.map((_, i) => i + 1));
+  expect(log.find((e) => e.kind === "output" && e.text === "$ npm ci")).toBeDefined();
+  expect(log.find((e) => e.text === "[WebServer] ready")?.kind).toBe("output");
+  expect(log.some((e) => e.text.includes("@@cc-auto-e2e"))).toBe(false);
+  expect(await runs.readLog(run.id, log.length - 1)).toHaveLength(1);
+});
+
+test("終わったジョブは消せて、同じ内容でもう一度行える", async () => {
+  await configure();
+  answers = [writes(plan)];
+  const first = await finish({ kind: "write", instruction: "x" });
+  await service.shutdown();
+  answers = [writes(plan)];
+  const again = await service.rerun(first.id, "ja");
+  await expect(service.remove(again.id)).rejects.toThrow("先に止めてください");
+  while (isActive(again.status)) await Bun.sleep(2);
+  expect([again.kind, again.instruction]).toEqual(["write", "x"]);
+  await service.remove(first.id);
+  expect(runs.list().map((r) => r.id)).toEqual([again.id]);
 });

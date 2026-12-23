@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { AppServer } from "../../shared/types.ts";
+import { REPORTER_FILE } from "./files.ts";
 
 export interface PlaywrightConfigInput {
   testDir: string;
@@ -33,7 +34,7 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: ${s(input.testDir)},
   outputDir: ${s(input.outputDir)},
-  reporter: [["json", { outputFile: ${s(input.reportFile)} }]],
+  reporter: [["./${REPORTER_FILE}"], ["json", { outputFile: ${s(input.reportFile)} }]],
   workers: 1,
   retries: 0,
   // 開発サーバは開いた画面のモジュールをその場で変換するので、最初の画面は描画に時間がかかる

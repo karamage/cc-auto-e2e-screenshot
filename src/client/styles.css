@@ -189,6 +189,23 @@ textarea {
 .topbar :focus-visible {
   outline-color: var(--edge-print);
 }
+.topbar nav {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.topbar nav > a {
+  text-decoration: none;
+}
+.topbar nav > a:hover,
+.topbar nav > a[aria-current] {
+  text-decoration: underline;
+}
+.job-count {
+  margin-left: 8px;
+  color: var(--edge-print);
+  font-weight: 600;
+}
 .language-switch {
   display: flex;
   align-items: center;
@@ -356,13 +373,215 @@ textarea {
   max-width: 72ch;
   white-space: pre-wrap;
 }
-.start {
+/* PR の画面の「1. テスト」「2. 実行」 */
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.stage > h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.write-form {
   display: grid;
   gap: 12px;
   max-width: 760px;
 }
-.start > h2 {
-  margin: 0;
+.edit-tests > summary {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.suite {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.scenes {
+  display: grid;
+  gap: 20px;
+}
+.scenes > li {
+  display: grid;
+  gap: 8px;
+}
+.scenes header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.scenes header code {
+  color: var(--ink-soft);
+}
+.scene-number {
+  padding: 0 8px;
+  background: var(--film);
+  color: var(--edge-print);
+  font-family: var(--mono);
+}
+.scenes dl {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 72ch);
+  gap: 6px 14px;
+}
+.scenes dt {
+  color: var(--ink-soft);
+}
+.scenes dd ol,
+.scenes dd ul,
+.test-titles {
+  padding-left: 1.4em;
+}
+.scenes dd ol {
+  list-style: decimal;
+}
+.scenes dd ul,
+.test-titles {
+  list-style: disc;
+}
+.test-titles {
+  padding-bottom: 10px;
+}
+.suite details > p {
+  padding-top: 8px;
+}
+
+/* ジョブの状態 */
+.run-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.activity {
+  display: flex;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--film);
+  color: #dfe5e2;
+  overflow-wrap: anywhere;
+}
+.activity strong {
+  flex: none;
+  color: var(--edge-print);
+}
+.test-progress {
+  display: grid;
+  gap: 6px;
+}
+.test-progress li {
+  display: flex;
+  gap: 12px;
+}
+.test-status {
+  flex: 0 0 60px;
+  color: var(--ink-soft);
+}
+.test-progress [data-status="running"] {
+  font-weight: 600;
+}
+.test-progress [data-status="passed"] .test-status {
+  color: var(--good);
+}
+.test-progress [data-status="failed"] .test-status {
+  color: var(--pencil);
+}
+
+/* ジョブの一覧 */
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 8px 14px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.num {
+  text-align: right;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.job-message {
+  display: block;
+  max-width: 60ch;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.active-jobs li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.active-job-main {
+  flex: 1;
+  min-width: 0;
+}
+.active-job-now {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.active-job-now > * {
+  flex: none;
+}
+.active-job-now > .clip {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ログ */
+.log-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.log-lines {
+  height: 460px;
+  padding: 12px 14px;
+  overflow: auto;
+  background: var(--film);
+  color: #dfe5e2;
+  font: 12px/1.65 var(--mono);
+}
+.log-lines div {
+  display: flex;
+  gap: 14px;
+}
+.log-lines time {
+  flex: none;
+  color: #8b9691;
+}
+.log-lines span {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.log-lines [data-kind="note"] span {
+  color: var(--edge-print);
+}
+.log-lines [data-kind="tool"] span,
+.log-lines [data-kind="output"] span {
+  color: #a9b4af;
 }
 .actions,
 .inline-confirm {
@@ -462,13 +681,6 @@ legend {
 .history select {
   width: auto;
 }
-.run {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
-}
 .run-head {
   display: flex;
   flex-wrap: wrap;
@@ -490,20 +702,19 @@ legend {
 .run-head dt {
   color: var(--ink-soft);
 }
-.run-head dd {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-}
 
 .steps {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px 14px;
 }
 .steps li {
-  flex: 1 0 110px;
+  flex: 1 0 140px;
   padding-top: 6px;
   border-top: 4px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--ink-soft);
 }
@@ -627,12 +838,8 @@ legend {
   display: grid;
   gap: 12px;
 }
-.log summary,
 .test-file summary {
   padding: 6px 0;
-}
-.log summary {
-  font-weight: 600;
 }
 .test-file + .test-file {
   border-top: 1px solid var(--line);

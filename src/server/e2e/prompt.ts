@@ -3,6 +3,7 @@ import {
   type AppServer,
   type Cause,
   CAUSES,
+  DEFAULT_VARIANT,
   type FailedTest,
   fullName,
   type Judgement,
@@ -14,7 +15,7 @@ import {
 } from "../../shared/types.ts";
 import { ValidationError } from "../errors.ts";
 import { nonEmpty, obj, str } from "../validate.ts";
-import { DEFAULT_VARIANT, maxShots, parsePlan } from "./plan.ts";
+import { maxShots, parsePlan } from "./plan.ts";
 
 /** これを超える差分は切る。残りは Read で読ませる */
 const MAX_DIFF = 60_000;
@@ -153,7 +154,9 @@ function planShape(ctx: PromptContext): string {
       "id": "lowercase letters, digits and hyphens; used as the file name",
       "title": "short name of the screen and state, in ${language}; shown in the pull request",
       "path": "/path/to/open",
-      "steps": "what to do before the shot, in ${language}",
+      "steps": ["each action the test performs before the shot, in order, in ${language}"],
+      "checks": ["each thing the test verifies with expect before the shot, in ${language}"],
+      "data": "what data the screen shows and how the test provides it (which API is mocked with what), in ${language}; empty if none",
       "specFile": "file name of the spec that takes it, such as settings.spec.ts"
     }
   ],
@@ -161,6 +164,9 @@ function planShape(ctx: PromptContext): string {
   "suspectedBug": "a bug in the pull request that a user would see on the captured screens, with file and line, in ${language}; empty if none",
   "notes": "judgement calls worth knowing, in ${language}; empty if none"`;
 }
+
+/** 人はコードではなく plan を読んで、何を撮るテストなのかを確かめる */
+const PLAN_RULE = `"steps", "checks" and "data" are shown to a person who decides whether to run the tests without reading the code. Write short, concrete sentences in terms of the screen, and make them match exactly what the spec does.`;
 
 function shotRules(ctx: PromptContext): string {
   return `Which screens to capture:
@@ -226,6 +232,8 @@ ${shotRules(ctx)}
 
 ${writingRules(ctx)}
 
+${PLAN_RULE}
+
 ${JSON_ONLY}
 {
   ${planShape(ctx)}
@@ -268,6 +276,8 @@ ${shotRules(input)}
 
 ${writingRules(input)}
 
+${PLAN_RULE}
+
 ${JSON_ONLY}
 {
   ${planShape(input)}
@@ -294,6 +304,8 @@ Fix only real problems, not matters of taste. If nothing is wrong, change nothin
 ${shotRules(ctx)}
 
 ${writingRules(ctx)}
+
+${PLAN_RULE}
 
 ${JSON_ONLY}
 {

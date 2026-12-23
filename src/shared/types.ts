@@ -22,6 +22,13 @@ export interface Variant {
   how: string;
 }
 
+/** 条件を分けないときに使う、ただ 1 つの条件 */
+export const DEFAULT_VARIANT: Variant = { id: "default", label: "Screenshot", how: "" };
+
+export function effectiveVariants(variants: Variant[]): Variant[] {
+  return variants.length === 0 ? [DEFAULT_VARIANT] : variants;
+}
+
 export const SERVER_SCHEMES = ["http", "https"] as const;
 export type ServerScheme = (typeof SERVER_SCHEMES)[number];
 
@@ -102,8 +109,12 @@ export interface Shot {
   title: string;
   /** 開く URL のパス */
   path: string;
-  /** 撮るまでの操作 */
-  steps: string;
+  /** 撮るまでの操作。1 つずつ順に並べる */
+  steps: string[];
+  /** 撮る前に、画面に出ていることを確かめる内容 */
+  checks: string[];
+  /** 画面に出すデータと、その用意のしかた（どの API をどうモックするか） */
+  data: string;
   specFile: string;
 }
 
@@ -115,6 +126,17 @@ export interface TestPlan {
   skipReason: string;
   /** claude がコードを読んで気づいた、PR の不具合。空でなければ、撮るところまでで止めて人に確かめてもらう */
   suspectedBug: string;
+}
+
+/** PR のために書いたテスト一式。実行とは別に残し、直しながら使う */
+export interface TestSuite {
+  plan: TestPlan;
+  /** 書いたときの PR の先端 */
+  headSha: string;
+  /** 書いたときの条件。設定をあとから変えても、直すまではこの条件で撮る */
+  variants: Variant[];
+  writtenAt: string;
+  files: TestFile[];
 }
 
 export interface ShotFile {
@@ -154,13 +176,62 @@ export interface TestRound {
   judgement: Judgement | null;
 }
 
-export const RUN_STEPS = ["prepare", "launch", "setup", "write", "review", "test", "post"] as const;
+export const RUN_STEPS = ["prepare", "launch", "write", "review", "setup", "test", "post"] as const;
 export type RunStep = (typeof RUN_STEPS)[number];
+
+/** write はテストを書くところまで、test は書いてあるテストを流して貼るまで、all は両方を続けて行う */
+export const RUN_KINDS = ["write", "test", "all"] as const;
+export type RunKind = (typeof RUN_KINDS)[number];
+
+const STEPS_BY_KIND: Record<RunKind, readonly RunStep[]> = {
+  write: ["prepare", "launch", "write", "review"],
+  test: ["prepare", "launch", "setup", "test", "post"],
+  all: RUN_STEPS,
+};
+
+/** この実行で通る段階。設定で省くものは除く */
+export function plannedSteps(
+  kind: RunKind,
+  settings: Pick<RepoSettings, "reviewTests" | "autoPost">,
+): RunStep[] {
+  return STEPS_BY_KIND[kind].filter(
+    (step) => (step !== "review" || settings.reviewTests) && (step !== "post" || settings.autoPost),
+  );
+}
+
+export interface StepRecord {
+  step: RunStep;
+  startedAt: string;
+  /** 動いているか、その段階で止まったなら null */
+  finishedAt: string | null;
+}
+
+/** Playwright が流しているテストの、いまの状態 */
+export interface TestProgress {
+  tests: {
+    id: string;
+    title: string;
+    status: "waiting" | "running" | "passed" | "failed";
+    ms: number | null;
+  }[];
+}
+
+export const LOG_KINDS = ["note", "say", "tool", "output"] as const;
+/** note は進行、say は claude の発話、tool は claude の操作、output はコマンドと対象アプリの出力 */
+export type LogKind = (typeof LOG_KINDS)[number];
+
+export interface LogEntry {
+  /** 1 から始まる通し番号。続きだけを読むのに使う */
+  seq: number;
+  at: string;
+  kind: LogKind;
+  text: string;
+}
 
 export const RUN_STATUSES = [
   "queued",
   "running",
-  /** 撮影まで済んだ。貼ったかどうかは posted で見る */
+  /** 最後まで済んだ。PR に貼ったかどうかは postedAt で見る */
   "succeeded",
   /** 画面に影響する変更が無く、撮らなかった */
   "skipped",
@@ -177,12 +248,15 @@ export function isActive(status: RunStatus): boolean {
 
 export interface RunSummary {
   id: string;
+  kind: RunKind;
   repo: string;
   prNumber: number;
   prTitle: string;
   status: RunStatus;
   /** いま動いているか、止まった段階 */
   step: RunStep | null;
+  /** いま何をしているか。終わっていれば null */
+  activity: string | null;
   /** 失敗か要対応の理由、撮らなかった理由 */
   message: string | null;
   headSha: string | null;
@@ -203,15 +277,20 @@ export interface Run extends RunSummary {
   fresh: boolean;
   /** 失敗の詳細（コマンドの出力など） */
   detail: string | null;
-  doneSteps: RunStep[];
+  /** 通った段階と、かかった時間 */
+  steps: StepRecord[];
+  /** これから通る段階も含めた予定 */
+  planned: RunStep[];
+  /** テストを流すまでは null */
+  progress: TestProgress | null;
   plan: TestPlan | null;
   variants: Variant[];
   rounds: TestRound[];
   shots: ShotFile[];
-  log: string[];
 }
 
 export interface StartRunInput {
+  kind: RunKind;
   instruction: string;
   fresh: boolean;
   allowFork: boolean;
@@ -224,13 +303,13 @@ export interface TestFile {
   content: string | null;
 }
 
-export interface PullListResponse {
-  pulls: PullRequest[];
-  /** PR の番号ごとの、いちばん新しい実行 */
-  latestRuns: Record<number, RunSummary>;
+export interface PullDetailResponse {
+  /** 新しい順 */
+  runs: RunSummary[];
+  /** まだ書いていなければ null */
+  tests: TestSuite | null;
 }
 
-export interface PullDetailResponse {
-  runs: RunSummary[];
-  testFiles: TestFile[];
+export interface RunLogResponse {
+  entries: LogEntry[];
 }

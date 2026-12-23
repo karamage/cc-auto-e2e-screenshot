@@ -111,7 +111,6 @@ export function ContactSheet({ run }: { run: Run }) {
                   ),
                 )}
               </div>
-              {shot.steps !== "" && <p className="muted">{shot.steps}</p>}
             </article>
           ))}
         </div>

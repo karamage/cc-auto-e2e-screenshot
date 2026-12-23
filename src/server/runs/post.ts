@@ -71,8 +71,9 @@ export async function postEvidence(
   runs.update(run, { postedAt: new Date().toISOString() });
   runs.log(
     run,
+    "note",
     lang === "ja"
-      ? `# PR #${run.prNumber} にスクリーンショットを ${attachments.length} 枚貼りました`
-      : `# Posted ${attachments.length} screenshots to PR #${run.prNumber}`,
+      ? `PR #${run.prNumber} にスクリーンショットを ${attachments.length} 枚貼りました`
+      : `Posted ${attachments.length} screenshots to PR #${run.prNumber}`,
   );
 }

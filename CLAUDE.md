@@ -11,7 +11,7 @@ PR を選ぶと、Claude Code が E2E テストを書いて手元で実行し、
 ## 構成
 
 - `src/server/runs/pipeline.ts`: 1 件の実行の流れ。最初に読む
-- `src/server/runs/service.ts`: 受け付け、順番待ち、中止
+- `src/server/runs/service.ts`: 受け付け、順番待ち、中止。実行（Run）は画面では「ジョブ」と呼ぶ。`kind` が `write`（テストを書く）、`test`（書いてあるテストを流す）、`all`（続けて行う）
 - `src/server/e2e/`: テストを書く指示（`prompt.ts`）、Playwright の設定と実行、PR に貼る表
 - `src/server/git/`, `src/server/github/`, `src/server/claude/`: 外部コマンドの呼び出し
 - `src/client/`: 画面（React）。状態はサーバに置き、ポーリングで見る

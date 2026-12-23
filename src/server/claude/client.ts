@@ -1,7 +1,7 @@
 import { AppError, ExternalCommandError, ValidationError } from "../errors.ts";
 import type { CommandRunner } from "../exec.ts";
 import { extractJsonObject } from "../validate.ts";
-import { type StreamEvent, summarizeEvent } from "./events.ts";
+import { type ClaudeLine, type StreamEvent, summarizeEvent } from "./events.ts";
 
 export interface ClaudeRequest {
   /** claude の作業ディレクトリ。テストの置き場所にする。PR の worktree にすると、PR の CLAUDE.md が指示として読まれる */
@@ -12,7 +12,7 @@ export interface ClaudeRequest {
   allowedTools: string[];
   model: string | null;
   /** 発話とツールの呼び出しを、1 行ずつ渡す */
-  onLine?: (line: string) => void;
+  onLine?: (line: ClaudeLine) => void;
   /** 1 回呼ぶごとにかかった金額 */
   onCost?: (usd: number) => void;
 }
@@ -84,7 +84,7 @@ export class ClaudeClient {
             text.slice(-2000),
           );
         }
-        req.onLine?.(`! ${reason}`);
+        req.onLine?.({ kind: "say", text: reason });
         prompt = `${req.prompt}\n\nYour previous attempt at this task ended with output that could not be used: ${reason}\nFiles you already wrote are still there. Check them, finish the task, and output valid JSON this time.`;
       }
     }

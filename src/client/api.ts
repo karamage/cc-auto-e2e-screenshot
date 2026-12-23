@@ -2,11 +2,13 @@ import type { Lang } from "../shared/i18n.ts";
 import {
   fullName,
   type PullDetailResponse,
-  type PullListResponse,
+  type PullRequest,
   type Repo,
   type RepoRef,
   type RepoSettings,
   type Run,
+  type RunLogResponse,
+  type RunSummary,
   type StartRunInput,
 } from "../shared/types.ts";
 import { apiToken } from "./desktop.ts";
@@ -56,11 +58,16 @@ export const api = {
   /** 送った項目だけを変える */
   saveSettings: (repo: RepoRef, settings: Partial<RepoSettings>) =>
     json<Repo>("PUT", `/api/repos/${fullName(repo)}/settings`, settings),
-  pulls: (repo: RepoRef) => json<PullListResponse>("GET", `/api/repos/${fullName(repo)}/pulls`),
+  pulls: (repo: RepoRef) => json<PullRequest[]>("GET", `/api/repos/${fullName(repo)}/pulls`),
   pull: (repo: RepoRef, prNumber: number) =>
     json<PullDetailResponse>("GET", pullPath(repo, prNumber)),
   start: (repo: RepoRef, prNumber: number, input: StartRunInput) =>
     json<Run>("POST", `${pullPath(repo, prNumber)}/runs`, input),
+  runs: () => json<RunSummary[]>("GET", "/api/runs"),
+  log: (id: string, after: number) =>
+    json<RunLogResponse>("GET", `/api/runs/${id}/log?after=${after}`),
+  rerun: (id: string) => json<Run>("POST", `/api/runs/${id}/rerun`),
+  removeRun: (id: string) => request("DELETE", `/api/runs/${id}`),
   run: (id: string) => json<Run>("GET", `/api/runs/${id}`),
   cancel: (id: string) => request("POST", `/api/runs/${id}/cancel`),
   post: (id: string) => json<Run>("POST", `/api/runs/${id}/post`),

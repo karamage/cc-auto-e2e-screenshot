@@ -24,6 +24,7 @@ export interface RunOptions {
   stopSignal?: "SIGINT" | "SIGTERM";
   /** 標準出力を読めた分ずつ渡す。長く動くコマンドの途中経過を出すのに使う */
   onStdout?: (text: string) => void;
+  onStderr?: (text: string) => void;
 }
 
 export interface CommandRunner {
@@ -161,7 +162,7 @@ export class ProcessRunner implements CommandRunner {
       const finished = Promise.all([
         proc.exited,
         collect(proc.stdout, out, opts.onStdout),
-        collect(proc.stderr, err),
+        collect(proc.stderr, err, opts.onStderr),
       ]);
       // 孫がパイプを握ったまま閉じないことがあるので、止め終わったら読めた分で返す
       const outcome = await Promise.race([finished, stopped]);

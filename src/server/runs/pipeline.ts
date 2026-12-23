@@ -1,12 +1,15 @@
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  effectiveVariants,
   type FailedTest,
   type LaunchConfig,
+  type LogKind,
   type Repo,
   type RepoSettings,
   type Run,
   type RunStep,
+  type StepRecord,
   type TestPlan,
   type TestRound,
 } from "../../shared/types.ts";
@@ -16,14 +19,14 @@ import {
   CONFIG_FILE,
   fingerprint,
   listNames,
+  keepOnFailure,
   missingSpecs,
-  readPlan,
-  readTestsHead,
+  readSuite,
   resetDir,
-  writePlan,
-  writeTestsHead,
+  restoreInterrupted,
+  writeTests,
 } from "../e2e/files.ts";
-import { assertShotLimit, effectiveVariants, expectedShots, parsePlan } from "../e2e/plan.ts";
+import { assertShotLimit, expectedShots, parsePlan } from "../e2e/plan.ts";
 import type { Playwright, PlaywrightRun } from "../e2e/playwright.ts";
 import { findFixedPort, readScripts } from "../e2e/port.ts";
 import {
@@ -39,11 +42,13 @@ import {
   READ_TOOLS,
   writeTools,
 } from "../e2e/prompt.ts";
-import { isServerFailure } from "../e2e/report.ts";
+import { advance, type ProgressEvent, writeReporter } from "../e2e/progress.ts";
+import { isServerFailure, stripAnsi } from "../e2e/report.ts";
 import { findDirectScreenshots, writeShotHelper } from "../e2e/shot.ts";
 import { hasStaleViteDeps, readBrowserErrors } from "../e2e/trace.ts";
 import { ConflictError, ExternalCommandError, isNotFound, ValidationError } from "../errors.ts";
 import type { CommandRunner } from "../exec.ts";
+import { lineReader } from "../lines.ts";
 import { GitWorkspace, setupMarker } from "../git/git.ts";
 import { GitHubClient, type PullView } from "../github/client.ts";
 import { parseLaunch } from "../repo-settings.ts";
@@ -80,6 +85,13 @@ export class NeedsAttentionError extends Error {
   }
 }
 
+export function noTests(): ConflictError {
+  return new ConflictError({
+    ja: "実行できるテストがまだありません。先にテストを作ってください",
+    en: "There are no tests to run yet. Create them first",
+  });
+}
+
 /** 対象アプリか、依存を入れるコマンドが動かなかった。起動のしかたを調べ直せば直ることがある */
 class LaunchFailure extends ExternalCommandError {}
 
@@ -111,14 +123,11 @@ export class Pipeline {
 
   async execute(): Promise<void> {
     const { run, deps } = this;
-    const variants = effectiveVariants(this.settings.variants);
-    deps.runs.update(run, { variants });
-
+    await restoreInterrupted(this.testDir);
     const { pull, dir, headSha } = await this.step("prepare", () => this.prepare());
-    let launch = await this.step("launch", () => this.resolveLaunch(dir));
-    launch = await this.step("setup", () => this.setup(dir, launch));
+    const launch = await this.step("launch", () => this.resolveLaunch(dir));
 
-    const context = async (current: LaunchConfig): Promise<PromptContext> => ({
+    const context = async (server: LaunchConfig["server"]): Promise<PromptContext> => ({
       repo: this.repo,
       prNumber: run.prNumber,
       prTitle: pull.title,
@@ -126,23 +135,38 @@ export class Pipeline {
       testDir: this.testDir,
       worktree: dir,
       diff: await this.git.diff(dir, run.prNumber),
-      server: current.server,
+      server,
       settings: this.settings,
-      variants,
+      variants: run.variants,
       lang: run.lang,
     });
 
-    const written = await this.step("write", async () =>
-      this.writeTests(await context(launch), headSha),
-    );
-    if (written.plan.shots.length === 0) {
-      deps.runs.update(run, { status: "skipped", message: written.plan.skipReason });
-      return;
+    if (run.kind === "test") {
+      await this.useWrittenTests(headSha);
+    } else {
+      deps.runs.update(run, { variants: effectiveVariants(this.settings.variants) });
+      const written = await this.step("write", async () =>
+        this.updateTests(await context(launch.server), headSha),
+      );
+      if (written.plan.shots.length === 0) {
+        deps.runs.update(run, { status: "skipped", message: written.plan.skipReason });
+        return;
+      }
+      if (this.settings.reviewTests && written.changed) {
+        await this.step("review", async () =>
+          this.reviewTests(await context(launch.server), headSha),
+        );
+      }
+      if (run.kind === "write") return;
     }
-    if (this.settings.reviewTests && written.changed) {
-      await this.step("review", async () => this.reviewTests(await context(launch), headSha));
-    }
-    await this.step("test", () => this.test(dir, headSha, launch, context));
+
+    const used = await this.step("setup", async () => {
+      await deps.playwright.ensureInstalled(deps.runner, () =>
+        this.note("Playwright と Chromium を入れます", "Installing Playwright and Chromium"),
+      );
+      return await this.setup(dir, launch);
+    });
+    await this.step("test", () => this.test(dir, used, (l) => context(l.server)));
     const { suspectedBug } = run.plan as TestPlan;
     if (suspectedBug !== "") {
       throw new NeedsAttentionError(
@@ -158,11 +182,38 @@ export class Pipeline {
     }
   }
 
+  /** 段階の始まりと終わりを記録する。途中で止まった段階は、終わりが無いまま残る */
   private async step<T>(step: RunStep, work: () => Promise<T>): Promise<T> {
-    this.deps.runs.update(this.run, { step });
+    const { run, deps } = this;
+    const record: StepRecord = { step, startedAt: new Date().toISOString(), finishedAt: null };
+    const before = run.steps;
+    deps.runs.update(run, { step, activity: null, steps: [...before, record] });
     const result = await work();
-    this.deps.runs.update(this.run, { doneSteps: [...this.run.doneSteps, step] });
+    const finished = { ...record, finishedAt: new Date().toISOString() };
+    deps.runs.update(run, { steps: [...before, finished] });
     return result;
+  }
+
+  private log(kind: LogKind, text: string): void {
+    this.deps.runs.log(this.run, kind, text);
+  }
+
+  /** いましていること。ログの流れとは別に、画面の決まった場所に 1 行で出す */
+  private activity(text: string): void {
+    this.deps.runs.update(this.run, { activity: text });
+  }
+
+  /** 書いてあるテストをそのまま使う。PR がそのあと変わっていても、直すかは人が決める */
+  private async useWrittenTests(headSha: string): Promise<void> {
+    const suite = await readSuite(this.testDir);
+    if (suite === null || suite.plan.shots.length === 0) throw noTests();
+    this.deps.runs.update(this.run, { plan: suite.plan, variants: suite.variants });
+    if (suite.headSha !== headSha) {
+      this.note(
+        `テストは ${suite.headSha.slice(0, 7)} のときに書いたものです。そのあとの変更には合わせていません`,
+        `The tests were written for ${suite.headSha.slice(0, 7)} and not updated for later changes`,
+      );
+    }
   }
 
   private say(ja: string, en: string): string {
@@ -170,11 +221,14 @@ export class Pipeline {
   }
 
   private note(ja: string, en: string): void {
-    this.deps.runs.log(this.run, `# ${this.say(ja, en)}`);
+    const text = this.say(ja, en);
+    this.log("note", text);
+    this.activity(text);
   }
 
   private async prepare(): Promise<{ pull: PullView; dir: string; headSha: string }> {
     const { run, repo } = this;
+    this.note("PR を取り出します", "Fetching the PR");
     const pull = await this.github.viewPull(repo, run.prNumber);
     if (pull.state !== "OPEN") {
       throw new ConflictError({
@@ -192,9 +246,6 @@ export class Pipeline {
       `PR の先端 ${headSha.slice(0, 7)} を worktree に用意しました: ${dir}`,
       `Checked out ${headSha.slice(0, 7)} into a worktree: ${dir}`,
     );
-    if (await this.deps.playwright.ensureInstalled(this.deps.runner)) {
-      this.note("Playwright と Chromium を入れました", "Installed Playwright and Chromium");
-    }
     return { pull, dir, headSha };
   }
 
@@ -272,12 +323,19 @@ export class Pipeline {
       );
       return;
     }
-    this.deps.runs.log(this.run, `$ ${launch.setup}`);
+    this.log("output", `$ ${launch.setup}`);
+    this.activity(launch.setup);
+    const out = lineReader((line) => this.output(line));
+    const err = lineReader((line) => this.output(line));
     const result = await this.deps.runner.run(["sh", "-c", launch.setup], {
       cwd: dir,
       timeoutMs: SETUP_TIMEOUT_MS,
       env: { ...launch.server.env, CI: "1" },
+      onStdout: out.write,
+      onStderr: err.write,
     });
+    out.end();
+    err.end();
     if (result.exitCode !== 0 || result.timedOut) {
       throw new LaunchFailure(
         {
@@ -288,6 +346,11 @@ export class Pipeline {
       );
     }
     await writeFile(marker, state);
+  }
+
+  private output(line: string): void {
+    const text = stripAnsi(line).trimEnd();
+    if (text !== "") this.log("output", text);
   }
 
   /** 証明書や .env のように、起動に要るのに git の管理下に無いものを clone から持ってくる */
@@ -327,60 +390,65 @@ export class Pipeline {
    * 前のテストがあれば、PR の変更と人の指示に合わせて直す。無ければ書く。
    * 前と同じ先端で指示も無ければ、そのまま使う
    */
-  private async writeTests(
+  private async updateTests(
     ctx: PromptContext,
     headSha: string,
   ): Promise<{ plan: TestPlan; changed: boolean }> {
     const { run, testDir } = this;
-    const previous = run.fresh ? null : await readPlan(testDir);
-    const reusable = previous !== null && previous.shots.length > 0 ? previous : null;
-    if (reusable === null) {
-      await resetDir(testDir);
-      const request = {
-        prompt: buildWritePrompt({ ...ctx, instruction: run.instruction }),
-        allowedTools: writeTools(testDir),
-      };
-      const plan = await this.ask(ctx.worktree, request, (v) => this.checkPlan(parsePlan(v)));
-      return { plan: await this.savePlan(plan, headSha), changed: true };
+    const suite = await readSuite(testDir);
+    const previous = run.fresh || suite === null || suite.plan.shots.length === 0 ? null : suite;
+    if (previous === null) {
+      this.note("テストを書きます", "Writing the tests");
+      const prompt = buildWritePrompt({ ...ctx, instruction: run.instruction });
+      return await this.rewrite(ctx.worktree, prompt, headSha, true);
     }
-
-    const from = await readTestsHead(testDir);
     // 条件の設定を変えたあとは、同じ先端でもテストを直さないと新しい条件の分が撮れない
-    const sameVariants = JSON.stringify(ctx.variants) === (await this.previousVariants());
-    if (from === headSha && run.instruction === "" && sameVariants) {
+    const sameVariants = JSON.stringify(ctx.variants) === JSON.stringify(previous.variants);
+    if (previous.headSha === headSha && run.instruction === "" && sameVariants) {
       this.note(
-        "PR は前の実行から変わっていないので、前のテストをそのまま使います",
-        "The PR has not changed since the last run, so its tests are used as they are",
+        "PR は前にテストを書いたときから変わっていないので、そのまま使います",
+        "The PR has not changed since the tests were written, so they are used as they are",
       );
-      this.deps.runs.update(run, { plan: reusable });
-      return { plan: reusable, changed: false };
+      this.deps.runs.update(run, { plan: previous.plan });
+      return { plan: previous.plan, changed: false };
     }
     this.note(
-      "前の実行で書いたテストを、いまの PR に合わせて直します",
-      "Updating the tests from the last run to match the PR",
+      "書いてあるテストを、いまの PR に合わせて直します",
+      "Updating the existing tests to match the PR",
     );
-    const sinceDiff = from === null ? null : await this.git.diffSince(ctx.worktree, from);
-    const request = {
-      prompt: buildRevisePrompt({
-        ...ctx,
-        plan: reusable,
-        instruction: run.instruction,
-        sinceDiff,
-      }),
-      allowedTools: writeTools(testDir),
-    };
-    const plan = await this.ask(ctx.worktree, request, (v) => this.checkPlan(parsePlan(v)));
-    return { plan: await this.savePlan(plan, headSha), changed: true };
+    const prompt = buildRevisePrompt({
+      ...ctx,
+      plan: previous.plan,
+      instruction: run.instruction,
+      sinceDiff: await this.git.diffSince(ctx.worktree, previous.headSha),
+    });
+    return await this.rewrite(ctx.worktree, prompt, headSha, false);
   }
 
-  private async previousVariants(): Promise<string> {
-    const { repo, prNumber, id } = this.run;
-    const last = this.deps.runs.list({ repo, prNumber }).find((r) => r.id !== id && r.plan);
-    return JSON.stringify(last?.variants ?? null);
+  /** 失敗か中止なら、書き換える前のテストに戻す */
+  private async rewrite(
+    worktree: string,
+    prompt: string,
+    headSha: string,
+    empty: boolean,
+  ): Promise<{ plan: TestPlan; changed: boolean }> {
+    const { testDir } = this;
+    const plan = await keepOnFailure(testDir, async () => {
+      if (empty) await resetDir(testDir);
+      const request = { prompt, allowedTools: writeTools(testDir) };
+      const parse = (value: unknown): TestPlan => this.checkPlan(parsePlan(value));
+      return await this.savePlan(await this.ask(worktree, request, parse), headSha);
+    });
+    return { plan, changed: true };
   }
 
   private async reviewTests(ctx: PromptContext, headSha: string): Promise<void> {
+    this.note("別の AI がテストを見直します", "A second AI reviews the tests");
     const plan = this.run.plan as TestPlan;
+    await keepOnFailure(this.testDir, () => this.applyReview(ctx, plan, headSha));
+  }
+
+  private async applyReview(ctx: PromptContext, plan: TestPlan, headSha: string): Promise<void> {
     const review = await this.ask(
       ctx.worktree,
       { prompt: buildReviewPrompt({ ...ctx, plan }), allowedTools: writeTools(this.testDir) },
@@ -418,8 +486,9 @@ export class Pipeline {
         en: `Claude did not write these specs: ${missing.join(", ")}`,
       });
     }
-    await writePlan(this.testDir, plan);
-    await writeTestsHead(this.testDir, headSha);
+    const { variants } = this.run;
+    const writtenAt = new Date().toISOString();
+    await writeTests(this.testDir, plan, { headSha, variants, writtenAt });
     this.deps.runs.update(this.run, { plan });
     return plan;
   }
@@ -427,7 +496,6 @@ export class Pipeline {
   /** テストを流し、落ちたら claude に原因を見させる。テストの不備なら直させて流し直す */
   private async test(
     dir: string,
-    headSha: string,
     initial: LaunchConfig,
     context: (launch: LaunchConfig) => Promise<PromptContext>,
   ): Promise<void> {
@@ -475,7 +543,6 @@ export class Pipeline {
       }
       if (result.exitCode === 0 && failed.length === 0 && missingShots.length === 0) {
         record({ round, passed: report.passed, failed, missingShots, judgement: null });
-        await writeTestsHead(testDir, headSha);
         deps.runs.update(run, { shots: expected, shotCount: expected.length });
         this.note(
           `スクリーンショットを ${expected.length} 枚撮りました`,
@@ -568,6 +635,8 @@ export class Pipeline {
       launch.server.port ?? findFixedPort(launch.server.command, await readScripts(dir));
     await resetDir(this.screenshotDir);
     await writeShotHelper(testDir);
+    await writeReporter(testDir);
+    deps.runs.update(this.run, { progress: null });
     return await deps.ports.use(fixed, async (port) => {
       const outputDir = join(this.runDir, "results", `round-${round}`);
       const reportFile = reportPath(this.runDir);
@@ -584,8 +653,31 @@ export class Pipeline {
         `Starting the app on port ${port} and running the tests`,
       );
       const { screenshotDir } = this;
-      return await deps.playwright.test(deps.runner, { testDir, reportFile, screenshotDir });
+      return await deps.playwright.test(deps.runner, {
+        ...{ testDir, reportFile, screenshotDir },
+        onProgress: (event) => this.showProgress(event),
+        onOutput: (line) => this.output(line),
+      });
     });
+  }
+
+  private showProgress(event: ProgressEvent): void {
+    const { run, deps } = this;
+    const progress = advance(run.progress, event);
+    if (event.type === "step") {
+      deps.runs.update(run, { activity: event.title });
+      return;
+    }
+    if (event.type === "begin") {
+      deps.runs.update(run, { progress });
+      return;
+    }
+    const title = progress?.tests.find((t) => t.id === event.id)?.title ?? event.id;
+    deps.runs.update(run, { progress, activity: title });
+    if (event.type === "end") {
+      const seconds = (event.ms / 1000).toFixed(1);
+      this.log("note", `${event.passed ? "✓" : "✗"} ${title} (${seconds}s)`);
+    }
   }
 
   private async collectFailures(
@@ -629,7 +721,12 @@ export class Pipeline {
         allowedTools: request.allowedTools,
         addDirs: [worktree, ...(request.addDirs ?? [])],
         model: this.settings.model,
-        onLine: (line) => deps.runs.log(run, line),
+        onLine: ({ kind, text }) => {
+          // パスは長く、どれも同じところから始まるので縮める
+          const short = text.replaceAll(`${worktree}/`, "").replaceAll(`${testDir}/`, "tests/");
+          this.log(kind, short);
+          this.activity(short);
+        },
         onCost: (usd) => deps.runs.update(run, { costUsd: run.costUsd + usd }),
       },
       parse,

@@ -4,6 +4,7 @@ import { matches } from "./components/PullList.tsx";
 import { formatElapsed, formatEnv, parseEnv, splitLines } from "./format.ts";
 import { launchPatch } from "./pages/SettingsPage.tsx";
 import { parseRoute } from "./route.ts";
+import { testTitles } from "./spec.ts";
 
 test("URL の # から画面を決める", () => {
   const repo = { owner: "acme", name: "demo" };
@@ -13,6 +14,8 @@ test("URL の # から画面を決める", () => {
   expect(parseRoute("#/acme/demo/settings")).toEqual({ page: "settings", repo });
   expect(parseRoute("#/acme/demo/12")).toEqual({ page: "pull", repo, prNumber: 12 });
   expect(parseRoute("#/acme/demo/0x1")).toEqual({ page: "repo", repo });
+  expect(parseRoute("#/jobs")).toEqual({ page: "jobs" });
+  expect(parseRoute("#/jobs/1798005756291")).toEqual({ page: "job", id: "1798005756291" });
   // add という名前の owner のリポジトリも開ける
   expect(parseRoute("#/add/demo").page).toBe("repo");
 });
@@ -61,4 +64,16 @@ test("起動方法は、触ったときだけ手動の設定として送る", ()
     launchSource: "auto",
   });
   expect(() => launchPatch({ ...form, env: "X" }, launch)).toThrow("NAME=value");
+});
+
+test("spec からテストの名前だけを拾う", () => {
+  const source = `
+import { test } from "@playwright/test";
+test.describe("一覧", () => {
+  test.beforeEach("準備", async () => {});
+  test("it's \\"ok\\"", async () => {});
+  for (const v of ["a"]) test(\`list \${v}\`, async () => {});
+});
+latest("ちがう");`;
+  expect(testTitles(source)).toEqual(['it\'s "ok"', "list ${v}"]);
 });

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { PullListResponse, PullRequest, RepoRef } from "../../shared/types.ts";
+import type { PullRequest, RepoRef, RunSummary } from "../../shared/types.ts";
 import type { Loaded } from "../hooks.ts";
 import { t } from "../i18n.ts";
 import { href } from "../route.ts";
@@ -17,16 +17,19 @@ export function matches(pull: PullRequest, query: string): boolean {
 export function PullList({
   repo,
   loaded,
+  runs,
   selected,
 }: {
   repo: RepoRef;
-  loaded: Loaded<PullListResponse | null>;
+  loaded: Loaded<PullRequest[] | null>;
+  /** このリポジトリの実行。新しい順 */
+  runs: RunSummary[];
   selected: number | null;
 }) {
   const [query, setQuery] = useState("");
   const text = t().pulls;
   const { data, error, reload } = loaded;
-  const shown = data?.pulls.filter((pull) => matches(pull, query)) ?? [];
+  const shown = data?.filter((pull) => matches(pull, query)) ?? [];
   return (
     <section className="pulls" aria-labelledby="pulls-heading">
       <div className="section-head">
@@ -37,8 +40,8 @@ export function PullList({
       </div>
       {error !== null && <ErrorBox error={error} />}
       {data === null && error === null && <p className="muted">{t().loading}</p>}
-      {data !== null && data.pulls.length === 0 && <p className="muted">{text.empty}</p>}
-      {data !== null && data.pulls.length > 0 && (
+      {data !== null && data.length === 0 && <p className="muted">{text.empty}</p>}
+      {data !== null && data.length > 0 && (
         <input
           type="search"
           value={query}
@@ -47,12 +50,12 @@ export function PullList({
           onChange={(e) => setQuery(e.target.value)}
         />
       )}
-      {data !== null && data.pulls.length > 0 && shown.length === 0 && (
+      {data !== null && data.length > 0 && shown.length === 0 && (
         <p className="muted">{text.noMatch}</p>
       )}
       <ul className="pull-list">
         {shown.map((pull) => {
-          const run = data?.latestRuns[pull.number];
+          const run = runs.find((r) => r.prNumber === pull.number);
           return (
             <li key={pull.number}>
               <a

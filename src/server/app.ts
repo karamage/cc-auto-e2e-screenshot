@@ -6,12 +6,13 @@ import { isLang, type Lang } from "../shared/i18n.ts";
 import {
   fullName,
   type PullDetailResponse,
-  type PullListResponse,
   type RepoRef,
-  type RunSummary,
+  RUN_KINDS,
+  type RunKind,
+  type RunLogResponse,
   type StartRunInput,
 } from "../shared/types.ts";
-import { readTestFiles } from "./e2e/files.ts";
+import { readSuite } from "./e2e/files.ts";
 import type { Playwright } from "./e2e/playwright.ts";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "./errors.ts";
 import type { CommandRunner } from "./exec.ts";
@@ -150,17 +151,13 @@ export function createApp(deps: AppDeps): Hono {
   app.get(`${REPO}/pulls`, async (c) => {
     const repo = repos.get(repoParam(c));
     const pulls = await github.listPulls(repo);
-    const latestRuns: Record<number, RunSummary> = {};
-    for (const run of runs.list({ repo: fullName(repo) })) {
-      latestRuns[run.prNumber] ??= toSummary(run);
-    }
     if (pulls.length < PULL_LIMIT) {
       const open = new Set(pulls.map((pull) => pull.number));
       const keep = (n: number): boolean => open.has(n) || service.hasActive(repo, n);
       // 一覧を待たせない。片付けに失敗しても、次に一覧を開いたときにやり直す
       void git.prune(repo, keep).catch((error: unknown) => console.error(error));
     }
-    return c.json({ pulls, latestRuns } satisfies PullListResponse);
+    return c.json(pulls);
   });
 
   app.get(PULL, async (c) => {
@@ -168,13 +165,17 @@ export function createApp(deps: AppDeps): Hono {
     const prNumber = numberParam(c);
     return c.json({
       runs: runs.list({ repo: fullName(repo), prNumber }).map(toSummary),
-      testFiles: await readTestFiles(deps.playwright.testDir(repo, prNumber)),
+      tests: await readSuite(deps.playwright.testDir(repo, prNumber)),
     } satisfies PullDetailResponse);
   });
 
   app.post(`${PULL}/runs`, async (c) => {
     const body = await jsonBody(c);
+    if (!RUN_KINDS.includes(body.kind as RunKind)) {
+      throw new ValidationError({ ja: "実行の種類が正しくありません", en: "Invalid run kind" });
+    }
     const input: StartRunInput = {
+      kind: body.kind as RunKind,
       instruction: str(body.instruction ?? "", "instruction"),
       fresh: body.fresh === true,
       allowFork: body.allowFork === true,
@@ -185,6 +186,22 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/runs", (c) => c.json(runs.list().map(toSummary)));
 
   app.get("/api/runs/:id", (c) => c.json(runs.get(c.req.param("id"))));
+
+  // 途中から読めるよう、after より後ろだけを返す
+  app.get("/api/runs/:id/log", async (c) => {
+    const after = Number(c.req.query("after") ?? 0) || 0;
+    const entries = await runs.readLog(c.req.param("id"), after);
+    return c.json({ entries } satisfies RunLogResponse);
+  });
+
+  app.delete("/api/runs/:id", async (c) => {
+    await service.remove(c.req.param("id"));
+    return c.body(null, 204);
+  });
+
+  app.post("/api/runs/:id/rerun", async (c) =>
+    c.json(await service.rerun(c.req.param("id"), requestLang(c)), 201),
+  );
 
   app.post("/api/runs/:id/cancel", (c) => {
     service.cancel(c.req.param("id"));

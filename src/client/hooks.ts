@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isActive, type Run } from "../shared/types.ts";
+import { api } from "./api.ts";
 
 export interface Loaded<T> {
   data: T | null;
@@ -76,4 +78,13 @@ export function useAction(): {
     }
   }, []);
   return { busy, error, run };
+}
+
+/** ジョブ 1 件。動いている間は 1 秒ごとに読み直す */
+export function useRun(id: string | null): Loaded<Run | null> {
+  return useLoad(
+    `run:${id}`,
+    () => (id === null ? Promise.resolve(null) : api.run(id)),
+    (run) => (run !== null && isActive(run.status) ? 1000 : null),
+  );
 }

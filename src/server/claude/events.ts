@@ -24,22 +24,29 @@ function clip(text: string): string {
 function toolTarget(input: unknown): string {
   if (typeof input !== "object" || input === null) return "";
   const record = input as Record<string, unknown>;
-  for (const key of ["file_path", "path", "pattern"]) {
+  for (const key of ["file_path", "pattern", "path"]) {
     const value = record[key];
     if (typeof value === "string" && value !== "") return value;
   }
   return "";
 }
 
+export interface ClaudeLine {
+  kind: "say" | "tool";
+  text: string;
+}
+
 /**
  * 人が流し読みできる行に変える。ツールの結果は長いうえに中身はファイルそのものなので出さない。
  * 最後に出す JSON の塊も、画面の別の場所に整えて出すので省く
  */
-export function summarizeEvent(event: StreamEvent): string[] {
+export function summarizeEvent(event: StreamEvent): ClaudeLine[] {
   if (event.type !== "assistant" || !Array.isArray(event.message?.content)) return [];
-  return (event.message.content as ContentBlock[]).flatMap((block) => {
+  return (event.message.content as ContentBlock[]).flatMap((block): ClaudeLine[] => {
     if (block.type === "tool_use") {
-      return [clip(`▸ ${String(block.name)} ${toolTarget(block.input)}`.trimEnd())];
+      return [
+        { kind: "tool", text: clip(`${String(block.name)} ${toolTarget(block.input)}`.trimEnd()) },
+      ];
     }
     if (block.type !== "text" || typeof block.text !== "string") return [];
     const text = block.text.trim();
@@ -47,6 +54,6 @@ export function summarizeEvent(event: StreamEvent): string[] {
     return text
       .split("\n")
       .filter((line) => line.trim() !== "")
-      .map(clip);
+      .map((line) => ({ kind: "say", text: clip(line) }));
   });
 }

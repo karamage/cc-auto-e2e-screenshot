@@ -4,7 +4,9 @@ import type { RepoRef } from "../../shared/types.ts";
 import { ExternalCommandError } from "../errors.ts";
 import type { CommandRunner } from "../exec.ts";
 import { repoKey, serialize } from "../git/git.ts";
+import { lineReader } from "../lines.ts";
 import { CONFIG_FILE } from "./files.ts";
+import { isProgressLine, type ProgressEvent, parseProgressLine } from "./progress.ts";
 import { type PlaywrightReport, parsePlaywrightReport, stripAnsi } from "./report.ts";
 
 /** 使う Playwright の版。対象のリポジトリに Playwright が無くても動くよう、ツールが自分で持つ */
@@ -17,7 +19,7 @@ const TEST_TIMEOUT_MS = 30 * 60 * 1000;
 export interface PlaywrightRun {
   exitCode: number;
   timedOut: boolean;
-  /** 標準出力と標準エラーの末尾。対象アプリの出力も含む */
+  /** 標準出力と標準エラーを届いた順に並べたものの末尾。対象アプリの出力も含む */
   output: string;
   /** 結果のファイルが書かれなかった（Playwright 自体が起動しなかった）ら null */
   report: PlaywrightReport | null;
@@ -43,10 +45,11 @@ export class Playwright {
     return join(this.root, "node_modules", "@playwright", "test", "cli.js");
   }
 
-  /** 同時に走る実行が重ねて入れないよう、1 つずつ確かめる。入れたら true */
-  ensureInstalled(runner: CommandRunner): Promise<boolean> {
+  /** 同時に走る実行が重ねて入れないよう、1 つずつ確かめる。入れるときだけ onStart を呼ぶ */
+  ensureInstalled(runner: CommandRunner, onStart: () => void): Promise<void> {
     return serialize(this.root, async () => {
-      if ((await this.installedVersion()) === PLAYWRIGHT_VERSION) return false;
+      if ((await this.installedVersion()) === PLAYWRIGHT_VERSION) return;
+      onStart();
       await mkdir(this.root, { recursive: true });
       const manifest = {
         name: "cc-auto-e2e-screenshot-tests",
@@ -57,7 +60,6 @@ export class Playwright {
       await this.install(runner, ["npm", "install", "--no-audit", "--no-fund"], "Playwright");
       await this.install(runner, ["node", this.cli, "install", "chromium"], "Chromium");
       await writeFile(join(this.root, "installed"), PLAYWRIGHT_VERSION);
-      return true;
     });
   }
 
@@ -81,10 +83,32 @@ export class Playwright {
 
   async test(
     runner: CommandRunner,
-    input: { testDir: string; reportFile: string; screenshotDir: string },
+    input: {
+      testDir: string;
+      reportFile: string;
+      screenshotDir: string;
+      onProgress: (event: ProgressEvent) => void;
+      /** 対象アプリと Playwright の出力を 1 行ずつ */
+      onOutput: (line: string) => void;
+    },
   ): Promise<PlaywrightRun> {
     // 前の回の結果が残っていると、今回書かれなかったことに気づけない
     await rm(input.reportFile, { force: true });
+    const output: string[] = [];
+    const onLine = (raw: string): void => {
+      if (isProgressLine(raw)) {
+        const event = parseProgressLine(raw);
+        if (event !== null) input.onProgress(event);
+        return;
+      }
+      const line = stripAnsi(raw).trimEnd();
+      if (line === "" || line === "[WebServer]") return;
+      output.push(line);
+      input.onOutput(line);
+    };
+    // 2 つの流れを 1 つの読み手に渡すと、行の途中で混ざる
+    const out = lineReader(onLine);
+    const err = lineReader(onLine);
     const result = await runner.run(
       ["node", this.cli, "test", "--config", join(input.testDir, CONFIG_FILE)],
       {
@@ -92,8 +116,12 @@ export class Playwright {
         timeoutMs: TEST_TIMEOUT_MS,
         stopSignal: "SIGINT",
         env: { E2E_SCREENSHOT_DIR: input.screenshotDir, FORCE_COLOR: "0" },
+        onStdout: out.write,
+        onStderr: err.write,
       },
     );
+    out.end();
+    err.end();
     let report: PlaywrightReport | null = null;
     try {
       report = parsePlaywrightReport(JSON.parse(await readFile(input.reportFile, "utf8")));
@@ -103,7 +131,7 @@ export class Playwright {
     return {
       exitCode: result.exitCode,
       timedOut: result.timedOut,
-      output: stripAnsi([result.stdout, result.stderr].join("\n")).trim().slice(-MAX_OUTPUT),
+      output: output.join("\n").slice(-MAX_OUTPUT),
       report,
     };
   }

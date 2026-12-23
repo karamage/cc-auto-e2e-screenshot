@@ -1,25 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  effectiveVariants,
   fullName,
   isActive,
   type PullRequest,
   type Repo,
   type Run,
-  RUN_STEPS,
-  type TestFile,
-  type TestRound,
+  type RunKind,
+  type TestSuite,
 } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { ConfirmButton } from "../components/ConfirmButton.tsx";
 import { ContactSheet } from "../components/ContactSheet.tsx";
 import { ErrorBox } from "../components/ErrorBox.tsx";
-import { StatusMark } from "../components/StatusMark.tsx";
-import { formatElapsed, formatWhen } from "../format.ts";
-import { useAction, useLoad } from "../hooks.ts";
+import { JobTable } from "../components/JobTable.tsx";
+import { RunStatus } from "../components/RunStatus.tsx";
+import { TestSuiteView } from "../components/TestSuiteView.tsx";
+import { formatWhen } from "../format.ts";
+import { type Loaded, useAction, useLoad, useRun } from "../hooks.ts";
 import { t, useLang } from "../i18n.ts";
+import { jobHref } from "../route.ts";
 
-const POLL_MS = 1000;
+type Start = (kind: RunKind, instruction?: string, fresh?: boolean) => Promise<boolean>;
 
+/** PR 1 件。テストを作って中身を確かめ、実行して画像を確かめるまでを、上から順に並べる */
 export function PullPage({
   repo,
   prNumber,
@@ -32,22 +36,19 @@ export function PullPage({
   pull: PullRequest | undefined;
   onRunChanged: () => void;
 }) {
-  const lang = useLang();
   const detail = useLoad(
     `${fullName(repo)}#${prNumber}`,
     () => api.pull(repo, prNumber),
     () => null,
   );
-  const [chosen, setChosen] = useState<string | null>(null);
   const runs = detail.data?.runs ?? [];
-  const runId = chosen ?? runs[0]?.id ?? null;
-  const run = useLoad(
-    `run:${runId}`,
-    () => (runId === null ? Promise.resolve(null) : api.run(runId)),
-    (data) => (data !== null && isActive(data.status) ? POLL_MS : null),
-  );
-  const status = run.data?.status;
-  // 状態が変わったら、履歴とテストのコードと左の一覧も読み直す
+  const latest = useRun(runs[0]?.id ?? null);
+  // 画像を出すのは、撮れている実行のうちいちばん新しいもの。テストを作り直している間も前の画像を見られる
+  const capturedId = runs.find((run) => run.shotCount > 0)?.id ?? null;
+  const captured = useRun(capturedId === runs[0]?.id ? null : capturedId);
+  const result = capturedId === runs[0]?.id ? latest : captured;
+
+  const status = latest.data?.status;
   const previous = useRef(status);
   const { reload } = detail;
   useEffect(() => {
@@ -58,8 +59,19 @@ export function PullPage({
     if (status !== undefined) previous.current = status;
   }, [status, reload, onRunChanged]);
 
-  const busy = runs.some((r) => isActive(r.status)) || (status !== undefined && isActive(status));
+  const action = useAction();
+  const busy =
+    action.busy || (runs[0] !== undefined && isActive(latest.data?.status ?? runs[0].status));
+  const isFork = pull?.isFork ?? false;
+  // fork の PR は、ボタンの側で確かめてから呼ぶ
+  const start: Start = (kind, instruction = "", fresh = false) =>
+    action.run(async () => {
+      await api.start(repo, prNumber, { kind, instruction, fresh, allowFork: isFork });
+      reload();
+      onRunChanged();
+    });
   const url = pull?.url ?? `https://github.com/${fullName(repo)}/pull/${prNumber}`;
+  const tests = detail.data?.tests ?? null;
 
   return (
     <div className="page">
@@ -84,75 +96,162 @@ export function PullPage({
         </p>
       </header>
 
-      <StartForm
-        repo={repo}
-        prNumber={prNumber}
-        isFork={pull?.isFork ?? false}
-        hasRuns={runs.length > 0}
-        busy={busy}
-        onStarted={(started) => {
-          setChosen(started.id);
-          detail.reload();
-          onRunChanged();
-        }}
-      />
-
-      {detail.error !== null && <ErrorBox error={detail.error} onRetry={detail.reload} />}
-      {run.error !== null && <ErrorBox error={run.error} onRetry={run.reload} />}
-      {runs.length > 1 && (
-        <label className="history">
-          <span>{t().run.history}</span>
-          <select value={runId ?? ""} onChange={(e) => setChosen(e.target.value)}>
-            {runs.map((r) => (
-              <option key={r.id} value={r.id}>
-                {formatWhen(r.createdAt, lang)} {t().status[r.status]}
-              </option>
-            ))}
-          </select>
-        </label>
+      {detail.error !== null && <ErrorBox error={detail.error} onRetry={reload} />}
+      {action.error !== null && <ErrorBox error={action.error} />}
+      {latest.data !== null && (
+        <RunStatus run={latest.data} onChanged={latest.reload}>
+          <a className="button" href={jobHref(latest.data.id)}>
+            {t().jobs.open}
+          </a>
+        </RunStatus>
       )}
-      {run.data !== null && (
-        <RunView key={run.data.id} repo={repo} run={run.data} onChanged={run.reload} />
+      {detail.data !== null && (
+        <>
+          <Tests {...{ repo, pull, tests, isFork, busy, start }} />
+          <Execute {...{ repo, isFork, busy, start, result }} ready={hasShots(tests)} />
+        </>
       )}
-      {detail.data !== null && detail.data.testFiles.length > 0 && (
-        <TestFiles files={detail.data.testFiles} />
+      {runs.length > 0 && (
+        <section>
+          <h2>{t().jobs.ofPull}</h2>
+          <JobTable runs={runs} showPull={false} />
+        </section>
       )}
     </div>
   );
 }
 
-function StartForm({
-  repo,
-  prNumber,
+function hasShots(tests: TestSuite | null): boolean {
+  return tests !== null && tests.plan.shots.length > 0;
+}
+
+function StartButton({
   isFork,
-  hasRuns,
   busy,
-  onStarted,
+  primary,
+  label,
+  onStart,
+}: {
+  isFork: boolean;
+  busy: boolean;
+  primary: boolean;
+  label: string;
+  onStart: () => void;
+}) {
+  return (
+    <ConfirmButton
+      message={t().start.forkMessage}
+      confirmLabel={t().start.forkConfirm}
+      required={isFork}
+      disabled={busy}
+      variant={primary ? "primary" : undefined}
+      onConfirm={onStart}
+    >
+      {label}
+    </ConfirmButton>
+  );
+}
+
+function Tests({
+  repo,
+  pull,
+  tests,
+  isFork,
+  busy,
+  start,
 }: {
   repo: Repo;
-  prNumber: number;
+  pull: PullRequest | undefined;
+  tests: TestSuite | null;
   isFork: boolean;
-  hasRuns: boolean;
   busy: boolean;
-  onStarted: (run: Run) => void;
+  start: Start;
+}) {
+  const lang = useLang();
+  const text = t().tests;
+  const ready = hasShots(tests);
+  const stale = tests !== null && pull !== undefined && pull.headSha !== tests.headSha;
+  const variantsChanged =
+    tests !== null &&
+    JSON.stringify(tests.variants) !== JSON.stringify(effectiveVariants(repo.settings.variants));
+  return (
+    <section className="stage" aria-labelledby="tests-heading">
+      <h2 id="tests-heading">{text.title}</h2>
+      {tests === null && <p>{text.none}</p>}
+      {tests !== null && !ready && (
+        <div className="notice">
+          <p>{text.skipped}</p>
+          <p>{tests.plan.skipReason}</p>
+        </div>
+      )}
+      {tests !== null && ready && (
+        <>
+          <p className="muted">
+            {text.writtenFor(tests.headSha.slice(0, 7), formatWhen(tests.writtenAt, lang))}
+          </p>
+          {(stale || variantsChanged) && (
+            <div className="notice" data-tone="warn">
+              {stale && <p>{text.stale}</p>}
+              {variantsChanged && <p>{text.variantsChanged}</p>}
+            </div>
+          )}
+          {tests.plan.suspectedBug !== "" && (
+            <div className="notice" data-tone="warn">
+              <p>
+                <strong>{text.bug}</strong>
+              </p>
+              <p>{tests.plan.suspectedBug}</p>
+            </div>
+          )}
+          <TestSuiteView suite={tests} />
+        </>
+      )}
+      {ready ? (
+        <details className="edit-tests" open={stale || variantsChanged}>
+          <summary>{text.edit}</summary>
+          <WriteForm
+            {...{ isFork, busy, start }}
+            // 直すところが何も無いのに押せると、何もせずに終わるジョブができる
+            existing
+            outdated={stale || variantsChanged}
+          />
+        </details>
+      ) : (
+        <WriteForm {...{ isFork, busy, start }} existing={false} outdated={false} />
+      )}
+    </section>
+  );
+}
+
+function WriteForm({
+  isFork,
+  busy,
+  start,
+  existing,
+  outdated,
+}: {
+  isFork: boolean;
+  busy: boolean;
+  start: Start;
+  existing: boolean;
+  outdated: boolean;
 }) {
   const [instruction, setInstruction] = useState("");
   const [fresh, setFresh] = useState(false);
-  const action = useAction();
-  const text = t().start;
-  const start = (): void => {
-    void action.run(async () => {
-      onStarted(await api.start(repo, prNumber, { instruction, fresh, allowFork: isFork }));
-      setInstruction("");
-      setFresh(false);
-    });
-  };
+  const [thenRun, setThenRun] = useState(false);
+  const text = t().tests;
+  const label = !existing
+    ? text.create
+    : fresh
+      ? text.recreate
+      : instruction.trim() === ""
+        ? text.sync
+        : text.revise;
+  const nothingToDo = existing && !fresh && !outdated && instruction.trim() === "";
   return (
-    <section className="start" aria-labelledby="start-heading">
-      <h2 id="start-heading">{text.title}</h2>
-      <p>{repo.settings.autoPost ? text.auto : text.manual}</p>
+    <div className="write-form">
       <label className="field">
-        <span>{text.instruction}</span>
+        <span>{existing ? text.reviseInstruction : text.instruction}</span>
         <textarea
           rows={2}
           value={instruction}
@@ -160,123 +259,83 @@ function StartForm({
           onChange={(e) => setInstruction(e.target.value)}
         />
       </label>
-      {hasRuns && (
+      {existing && (
         <label className="check">
           <input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} />
           {text.fresh}
         </label>
       )}
-      {action.error !== null && <ErrorBox error={action.error} />}
+      <label className="check">
+        <input type="checkbox" checked={thenRun} onChange={(e) => setThenRun(e.target.checked)} />
+        {text.thenRun}
+      </label>
       <div className="actions">
-        <ConfirmButton
-          message={text.forkMessage}
-          confirmLabel={text.forkConfirm}
-          required={isFork}
-          disabled={busy || action.busy}
-          variant="primary"
-          onConfirm={start}
-        >
-          {hasRuns ? text.again : text.submit}
-        </ConfirmButton>
-        {busy && <span className="muted">{text.running}</span>}
+        <StartButton
+          {...{ isFork, label }}
+          busy={busy || nothingToDo}
+          primary={!existing || outdated}
+          onStart={() =>
+            void start(thenRun ? "all" : "write", instruction, fresh).then((ok) => {
+              if (!ok) return;
+              setInstruction("");
+              setFresh(false);
+            })
+          }
+        />
       </div>
+    </div>
+  );
+}
+
+function Execute({
+  repo,
+  isFork,
+  busy,
+  start,
+  ready,
+  result,
+}: {
+  repo: Repo;
+  isFork: boolean;
+  busy: boolean;
+  start: Start;
+  ready: boolean;
+  result: Loaded<Run | null>;
+}) {
+  const text = t().start;
+  const { autoPost } = repo.settings;
+  return (
+    <section className="stage" aria-labelledby="run-heading">
+      <h2 id="run-heading">{text.title}</h2>
+      <p>{ready ? (autoPost ? text.auto : text.manual) : text.needTests}</p>
+      {ready && (
+        <div className="actions">
+          <StartButton
+            {...{ isFork, busy }}
+            primary
+            label={autoPost ? text.submitPost : text.submit}
+            onStart={() => void start("test")}
+          />
+          {busy && <span className="muted">{text.running}</span>}
+        </div>
+      )}
+      {result.data !== null && <Captured run={result.data} onChanged={result.reload} />}
     </section>
   );
 }
 
-/** 動いている間、経過時間を進める */
-function Elapsed({ run }: { run: Run }) {
-  const [now, setNow] = useState(Date.now());
-  const active = run.finishedAt === null;
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return <>{formatElapsed(run.startedAt ?? run.createdAt, run.finishedAt, now)}</>;
-}
-
-function Steps({ repo, run }: { repo: Repo; run: Run }) {
-  // 動いている間は、設定で省く段階を出さない
-  const steps = RUN_STEPS.filter(
-    (step) =>
-      run.doneSteps.includes(step) ||
-      run.step === step ||
-      (isActive(run.status) &&
-        (step !== "review" || repo.settings.reviewTests) &&
-        (step !== "post" || repo.settings.autoPost)),
-  );
-  return (
-    <ol className="steps">
-      {steps.map((step) => {
-        const state = run.doneSteps.includes(step)
-          ? "done"
-          : run.step !== step
-            ? "todo"
-            : run.status === "running"
-              ? "now"
-              : "stopped";
-        return (
-          <li key={step} data-state={state} aria-current={state === "now" ? "step" : undefined}>
-            {t().step[step]}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function RunView({ repo, run, onChanged }: { repo: Repo; run: Run; onChanged: () => void }) {
+/** 撮れた画像と、PR に貼るボタン */
+function Captured({ run, onChanged }: { run: Run; onChanged: () => void }) {
   const lang = useLang();
-  const cancel = useAction();
   const post = useAction();
-  const [stopping, setStopping] = useState(false);
   const text = t().run;
-  const active = isActive(run.status);
-  const tone =
-    run.status === "failed" ? "bad" : run.status === "needs_attention" ? "warn" : undefined;
-  const actionError = cancel.error ?? post.error;
-
+  if (run.shots.length === 0) return null;
   return (
-    <article className="run">
-      <header className="run-head">
-        <StatusMark run={run} />
-        <dl>
-          <div>
-            <dt>{text.elapsed}</dt>
-            <dd>
-              <Elapsed run={run} />
-            </dd>
-          </div>
-          <div>
-            <dt>{text.cost}</dt>
-            <dd>${run.costUsd.toFixed(2)}</dd>
-          </div>
-          {run.headSha !== null && (
-            <div>
-              <dt>{text.commit}</dt>
-              <dd>{run.headSha.slice(0, 7)}</dd>
-            </div>
-          )}
-        </dl>
-        {active && (
-          <button
-            type="button"
-            disabled={stopping}
-            onClick={() => {
-              setStopping(true);
-              void cancel
-                .run(() => api.cancel(run.id))
-                .then((ok) => {
-                  if (!ok) setStopping(false);
-                  onChanged();
-                });
-            }}
-          >
-            {stopping ? text.stopping : text.stop}
-          </button>
-        )}
-        {!active && run.shots.length > 0 && (
+    <>
+      <ContactSheet run={run} />
+      {post.error !== null && <ErrorBox error={post.error} />}
+      <div className="actions">
+        {!isActive(run.status) && (
           <button
             type="button"
             data-variant={run.postedAt === null ? "primary" : undefined}
@@ -286,112 +345,10 @@ function RunView({ repo, run, onChanged }: { repo: Repo; run: Run; onChanged: ()
             {post.busy ? text.posting : run.postedAt === null ? text.post : text.repost}
           </button>
         )}
-      </header>
-
-      <Steps repo={repo} run={run} />
-
-      {actionError !== null && <ErrorBox error={actionError} />}
-      {run.message !== null && (
-        <div className="notice" data-tone={tone}>
-          <p>{run.message}</p>
-          {run.detail && (
-            <details open={run.status === "needs_attention"}>
-              <summary>{t().detail}</summary>
-              <pre>{run.detail}</pre>
-            </details>
-          )}
-        </div>
-      )}
-      {run.postedAt !== null && (
-        <p className="muted">{text.posted(formatWhen(run.postedAt, lang))}</p>
-      )}
-      {run.instruction !== "" && (
-        <p>
-          <strong>{text.instruction}</strong> {run.instruction}
-        </p>
-      )}
-
-      {run.shots.length > 0 && <ContactSheet run={run} />}
-      {run.plan !== null && run.plan.notes !== "" && (
-        <section>
-          <h2>{text.notes}</h2>
-          <p className="prose">{run.plan.notes}</p>
-        </section>
-      )}
-      {run.rounds.length > 0 && <Rounds rounds={run.rounds} />}
-      <Log lines={run.log} open={active || run.shots.length === 0} />
-    </article>
-  );
-}
-
-function Rounds({ rounds }: { rounds: TestRound[] }) {
-  const text = t().run;
-  return (
-    <section>
-      <h2>{text.rounds}</h2>
-      <ol className="rounds">
-        {rounds.map((round) => (
-          <li key={round.round}>
-            <p>
-              <strong>{text.round(round.round)}</strong> {text.passed(round.passed.length)}
-              {round.failed.length > 0 && `, ${text.failed(round.failed.length)}`}
-              {round.missingShots.length > 0 && `, ${text.missing(round.missingShots.length)}`}
-            </p>
-            {round.judgement !== null && (
-              <p>
-                {t().cause[round.judgement.cause]}: {round.judgement.reason}
-              </p>
-            )}
-            {round.failed.length > 0 && (
-              <details>
-                <summary>{t().detail}</summary>
-                <pre>
-                  {round.failed
-                    .map((f) => [f.title, f.error, ...f.browserErrors].join("\n"))
-                    .join("\n\n")}
-                </pre>
-              </details>
-            )}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
-
-function Log({ lines, open }: { lines: string[]; open: boolean }) {
-  const ref = useRef<HTMLPreElement>(null);
-  const follow = useRef(true);
-  // 下端を見ている間だけ、新しい行に合わせて送る。上を読んでいる人の位置は動かさない
-  useEffect(() => {
-    if (follow.current && ref.current !== null) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [lines.length]);
-  return (
-    <details className="log" open={open}>
-      <summary>{t().run.log}</summary>
-      <pre
-        ref={ref}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-        }}
-      >
-        {lines.length === 0 ? t().run.emptyLog : lines.join("\n")}
-      </pre>
-    </details>
-  );
-}
-
-function TestFiles({ files }: { files: TestFile[] }) {
-  return (
-    <section>
-      <h2>{t().run.tests}</h2>
-      {files.map((file) => (
-        <details key={file.path} className="test-file">
-          <summary className="mono">{file.path}</summary>
-          <pre>{file.content ?? t().run.tooLarge}</pre>
-        </details>
-      ))}
-    </section>
+        {run.postedAt !== null && (
+          <span className="muted">{text.posted(formatWhen(run.postedAt, lang))}</span>
+        )}
+      </div>
+    </>
   );
 }

@@ -72,9 +72,9 @@ test("ログには発話とツールの対象を出し、最後の JSON は省�
     { type: "text", text: '{"shots":[]}' },
   ];
   expect(summarizeEvent({ type: "assistant", message: { content } })).toEqual([
-    "1 行目",
-    "2 行目",
-    "▸ Read /a.ts",
+    { kind: "say", text: "1 行目" },
+    { kind: "say", text: "2 行目" },
+    { kind: "tool", text: "Read /a.ts" },
   ]);
   expect(summarizeEvent({ type: "user", message: { content } })).toEqual([]);
 });

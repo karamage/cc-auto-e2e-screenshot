@@ -1,6 +1,6 @@
 import type { Lang } from "../../shared/i18n.ts";
-import type { TestPlan, Variant } from "../../shared/types.ts";
-import { DEFAULT_VARIANT, shotFileName } from "./plan.ts";
+import { DEFAULT_VARIANT, type TestPlan, type Variant } from "../../shared/types.ts";
+import { shotFileName } from "./plan.ts";
 
 /** この印の間だけをツールが書き換える。人が書いた本文には触らない */
 export const EVIDENCE_START = "<!-- cc-auto-e2e-screenshot:start -->";

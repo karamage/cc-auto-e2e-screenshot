@@ -1,20 +1,23 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { TestFile, TestPlan } from "../../shared/types.ts";
+import type { TestFile, TestPlan, TestSuite, Variant } from "../../shared/types.ts";
 import { isNotFound } from "../errors.ts";
 import { parsePlan } from "./plan.ts";
 
 const PLAN_FILE = "plan.json";
 export const CONFIG_FILE = "playwright.config.ts";
-/** テストを最後に書いたときの PR の先端。そのあとに PR がどう変わったかを見るのに使う */
-const HEAD_FILE = "tests-head.txt";
+/** テストを最後に書いたときの PR の先端と条件。そのあとに何が変わったかを見るのに使う */
+const META_FILE = "tests.json";
 
 /** spec が import するスクリーンショットの撮り方（takeShot）。中身は shot.ts にある */
 export const SHOT_HELPER_FILE = "shot.ts";
 
+/** 進み具合を知らせる Playwright の reporter。中身は progress.ts にある */
+export const REPORTER_FILE = "progress-reporter.ts";
+
 /** ツールが書くもの。claude がテストを直したかの判定や、画面に出すテストの一覧から外す */
-const GENERATED = new Set([PLAN_FILE, CONFIG_FILE, HEAD_FILE, SHOT_HELPER_FILE]);
+const GENERATED = new Set([PLAN_FILE, CONFIG_FILE, META_FILE, SHOT_HELPER_FILE, REPORTER_FILE]);
 
 /** 画面に出すテストのファイルの上限 */
 const MAX_FILE_BYTES = 200_000;
@@ -35,7 +38,7 @@ async function readOrNull(path: string): Promise<string | null> {
 }
 
 /** 無いか、壊れていれば null。null なら書き直すところから始めるので、壊れた plan で止まらない */
-export async function readPlan(testDir: string): Promise<TestPlan | null> {
+async function readPlan(testDir: string): Promise<TestPlan | null> {
   const text = await readOrNull(join(testDir, PLAN_FILE));
   if (text === null) return null;
   try {
@@ -45,17 +48,78 @@ export async function readPlan(testDir: string): Promise<TestPlan | null> {
   }
 }
 
-export async function writePlan(testDir: string, plan: TestPlan): Promise<void> {
+export interface TestMeta {
+  headSha: string;
+  variants: Variant[];
+  writtenAt: string;
+}
+
+export async function writeTests(testDir: string, plan: TestPlan, meta: TestMeta): Promise<void> {
   await writeFile(join(testDir, PLAN_FILE), `${JSON.stringify(plan, null, 2)}\n`);
+  await writeFile(join(testDir, META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
 }
 
-export async function readTestsHead(testDir: string): Promise<string | null> {
-  const sha = (await readOrNull(join(testDir, HEAD_FILE)))?.trim() ?? "";
-  return /^[0-9a-f]{7,64}$/.test(sha) ? sha : null;
+async function readMeta(testDir: string): Promise<TestMeta | null> {
+  const text = await readOrNull(join(testDir, META_FILE));
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as TestMeta;
+  } catch {
+    return null;
+  }
 }
 
-export async function writeTestsHead(testDir: string, sha: string): Promise<void> {
-  await writeFile(join(testDir, HEAD_FILE), `${sha}\n`);
+/** 書いてあるテスト。書いていないか、途中で止まって読めなければ null */
+export async function readSuite(dir: string): Promise<TestSuite | null> {
+  // 書き換えている間は、書きかけのものではなく前のテストを見せる
+  const testDir = (await listNames(backupOf(dir))).length > 0 ? backupOf(dir) : dir;
+  const [plan, meta] = await Promise.all([readPlan(testDir), readMeta(testDir)]);
+  if (plan === null || meta === null) return null;
+  return { plan, ...meta, files: await readTestFiles(testDir) };
+}
+
+function backupOf(testDir: string): string {
+  return `${testDir}.before`;
+}
+
+/** 書いている途中でアプリが落ちていたら、前のテストに戻す。書き換えている間は呼ばない */
+export async function restoreInterrupted(testDir: string): Promise<void> {
+  if ((await listNames(backupOf(testDir))).length === 0) return;
+  await rm(testDir, { recursive: true, force: true });
+  await rename(backupOf(testDir), testDir);
+}
+
+/**
+ * テストを書き換える処理を、失敗か中止なら元に戻す。
+ * 前のテストは隣に控えておく
+ */
+export async function keepOnFailure<T>(testDir: string, work: () => Promise<T>): Promise<T> {
+  const backup = backupOf(testDir);
+  await restoreInterrupted(testDir);
+  await mkdir(testDir, { recursive: true });
+  await copyDir(testDir, `${backup}.partial`);
+  await rename(`${backup}.partial`, backup);
+  try {
+    const result = await work();
+    await rm(backup, { recursive: true, force: true });
+    return result;
+  } catch (error) {
+    await rm(testDir, { recursive: true, force: true });
+    await rename(backup, testDir);
+    throw error;
+  }
+}
+
+/** テストのディレクトリは spec とモックだけなので、utf8 として読んで書く */
+async function copyDir(from: string, to: string): Promise<void> {
+  await resetDir(to);
+  for (const name of await listNames(from)) {
+    /* eslint-disable no-await-in-loop -- 数件なので順にコピーする */
+    const source = join(from, name);
+    if ((await stat(source)).isDirectory()) await copyDir(source, join(to, name));
+    else await writeFile(join(to, name), await readFile(source, "utf8"));
+    /* eslint-enable no-await-in-loop */
+  }
 }
 
 /** ディレクトリ直下の名前。ディレクトリが無ければ空 */
@@ -101,7 +165,7 @@ export async function fingerprint(testDir: string): Promise<string> {
   return hash.digest("hex");
 }
 
-export async function readTestFiles(testDir: string): Promise<TestFile[]> {
+async function readTestFiles(testDir: string): Promise<TestFile[]> {
   return await Promise.all(
     (await sourceFiles(testDir)).map(async (path) => {
       const full = join(testDir, path);

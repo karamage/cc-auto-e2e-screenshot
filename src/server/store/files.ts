@@ -32,7 +32,11 @@ export class FileWriter {
   private pending: (() => string) | null = null;
   private writing: Promise<void> | null = null;
 
-  constructor(private readonly path: string) {}
+  /** intervalMs は、書き続けるときに空ける間隔。実行中は 1 秒に何度も変わるので、まとめて書く */
+  constructor(
+    private readonly path: string,
+    private readonly intervalMs = 0,
+  ) {}
 
   save(serialize: () => string): Promise<void> {
     this.pending = serialize;
@@ -46,8 +50,10 @@ export class FileWriter {
     while (this.pending !== null) {
       const serialize = this.pending;
       this.pending = null;
-      // eslint-disable-next-line no-await-in-loop -- 順に 1 つずつ書く
+      /* eslint-disable no-await-in-loop -- 順に 1 つずつ書く */
       await writeAtomic(this.path, serialize());
+      if (this.intervalMs > 0) await new Promise((r) => setTimeout(r, this.intervalMs));
+      /* eslint-enable no-await-in-loop */
     }
   }
 }

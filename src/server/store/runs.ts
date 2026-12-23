@@ -1,24 +1,36 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Lang } from "../../shared/i18n.ts";
-import { isActive, type Run, type RunSummary } from "../../shared/types.ts";
+import {
+  isActive,
+  type LogEntry,
+  type LogKind,
+  type Run,
+  type RunKind,
+  type RunStep,
+  type RunSummary,
+} from "../../shared/types.ts";
 import { isNotFound, NotFoundError } from "../errors.ts";
 import { FileWriter, readOrNull } from "./files.ts";
 
-const MAX_LOG_LINES = 2000;
+const MAX_LOG_ENTRIES = 5000;
+const MAX_LOG_TEXT = 1000;
+const WRITE_INTERVAL_MS = 300;
 /** 残す実行の数。スクリーンショットと trace も持つので、古いものから消す */
 const MAX_RUNS = 100;
 
 export function toSummary(run: Run): RunSummary {
-  const { id, repo, prNumber, prTitle, status, step, message, headSha, costUsd } = run;
-  const { createdAt, startedAt, finishedAt, postedAt, shotCount } = run;
+  const { id, kind, repo, prNumber, prTitle, status, step, activity, message, headSha } = run;
+  const { costUsd, createdAt, startedAt, finishedAt, postedAt, shotCount } = run;
   return {
-    ...{ id, repo, prNumber, prTitle, status, step, message, headSha, costUsd },
-    ...{ createdAt, startedAt, finishedAt, postedAt, shotCount },
+    ...{ id, kind, repo, prNumber, prTitle, status, step, activity, message, headSha },
+    ...{ costUsd, createdAt, startedAt, finishedAt, postedAt, shotCount },
   };
 }
 
 export interface NewRun {
+  kind: RunKind;
+  planned: RunStep[];
   repo: string;
   prNumber: number;
   prTitle: string;
@@ -28,15 +40,20 @@ export interface NewRun {
 }
 
 /**
- * 実行の記録。1 件ごとに runs/<id>/ を作り、run.json とスクリーンショットを置く。
+ * 実行の記録。1 件ごとに runs/<id>/ を作り、run.json、log.json、スクリーンショットを置く。
  * 動いている間はメモリのものを直し、ファイルへの書き込みはまとめる
  */
 export class RunStore {
   private readonly runs = new Map<string, Run>();
   private readonly writers = new Map<string, FileWriter>();
+  /** 動いている実行のログ。大きいので、終わったらメモリから外してファイルから読む */
+  private readonly logs = new Map<string, { entries: LogEntry[]; writer: FileWriter }>();
   private lastId = 0;
 
-  constructor(private readonly root: string) {}
+  constructor(
+    private readonly root: string,
+    private readonly writeIntervalMs = WRITE_INTERVAL_MS,
+  ) {}
 
   dir(id: string): string {
     return join(this.root, id);
@@ -57,11 +74,14 @@ export class RunStore {
       if (text === null) continue;
       try {
         const run = JSON.parse(text) as Run;
+        // 0.1.0 の記録は形が違い、画面に出せない
+        if (!Array.isArray(run.steps)) continue;
         this.runs.set(id, run);
         this.lastId = Math.max(this.lastId, Number(id));
         if (isActive(run.status)) {
           this.update(run, {
             status: "failed",
+            activity: null,
             finishedAt: new Date().toISOString(),
             message:
               run.lang === "ja"
@@ -84,6 +104,7 @@ export class RunStore {
       id,
       status: "queued",
       step: null,
+      activity: null,
       message: null,
       detail: null,
       headSha: null,
@@ -93,12 +114,12 @@ export class RunStore {
       finishedAt: null,
       postedAt: null,
       shotCount: 0,
-      doneSteps: [],
+      steps: [],
+      progress: null,
       plan: null,
       variants: [],
       rounds: [],
       shots: [],
-      log: [],
     };
     this.runs.set(id, run);
     await mkdir(this.dir(id), { recursive: true });
@@ -113,10 +134,58 @@ export class RunStore {
     this.persist(run);
   }
 
-  log(run: Run, line: string): void {
-    run.log.push(line);
-    if (run.log.length > MAX_LOG_LINES) run.log.splice(0, run.log.length - MAX_LOG_LINES);
-    this.persist(run);
+  /** 先に openLog を呼んでおく */
+  log(run: Run, kind: LogKind, text: string): void {
+    const log = this.logs.get(run.id);
+    if (log === undefined) throw new Error(`The log of the run ${run.id} is not open`);
+    const seq = (log.entries.at(-1)?.seq ?? 0) + 1;
+    const clipped = text.length > MAX_LOG_TEXT ? `${text.slice(0, MAX_LOG_TEXT)}…` : text;
+    log.entries.push({ seq, at: new Date().toISOString(), kind, text: clipped });
+    if (log.entries.length > MAX_LOG_ENTRIES) log.entries.shift();
+    void log.writer
+      .save(() => JSON.stringify(log.entries))
+      .catch((error: unknown) => console.error(`Could not save the log of ${run.id}`, error));
+  }
+
+  async openLog(id: string): Promise<void> {
+    if (this.logs.has(id)) return;
+    const entries = await this.readLogFile(id);
+    this.logs.set(id, { entries, writer: new FileWriter(this.logPath(id), this.writeIntervalMs) });
+  }
+
+  async closeLog(id: string): Promise<void> {
+    const log = this.logs.get(id);
+    if (log === undefined) return;
+    await log.writer.save(() => JSON.stringify(log.entries));
+    this.logs.delete(id);
+  }
+
+  /** after より後ろのログ */
+  async readLog(id: string, after: number): Promise<LogEntry[]> {
+    this.get(id);
+    const entries = this.logs.get(id)?.entries ?? (await this.readLogFile(id));
+    return entries.filter((entry) => entry.seq > after);
+  }
+
+  private logPath(id: string): string {
+    return join(this.dir(id), "log.json");
+  }
+
+  private async readLogFile(id: string): Promise<LogEntry[]> {
+    try {
+      return JSON.parse((await readOrNull(this.logPath(id))) ?? "[]") as LogEntry[];
+    } catch {
+      return [];
+    }
+  }
+
+  async remove(id: string): Promise<void> {
+    // 書き込みが残っていると、消したディレクトリを作り直してしまう
+    await this.closeLog(id);
+    await this.save(this.get(id));
+    this.runs.delete(id);
+    this.writers.delete(id);
+    await rm(this.dir(id), { recursive: true, force: true });
   }
 
   get(id: string): Run {
@@ -151,7 +220,7 @@ export class RunStore {
   private save(run: Run): Promise<void> {
     let writer = this.writers.get(run.id);
     if (writer === undefined) {
-      writer = new FileWriter(join(this.dir(run.id), "run.json"));
+      writer = new FileWriter(join(this.dir(run.id), "run.json"), this.writeIntervalMs);
       this.writers.set(run.id, writer);
     }
     return writer.save(() => JSON.stringify(run));
@@ -162,10 +231,8 @@ export class RunStore {
       .slice(MAX_RUNS)
       .filter((run) => !isActive(run.status));
     for (const run of old) {
-      this.runs.delete(run.id);
-      this.writers.delete(run.id);
       // eslint-disable-next-line no-await-in-loop -- 普段は 1 件だけ
-      await rm(this.dir(run.id), { recursive: true, force: true });
+      await this.remove(run.id);
     }
   }
 }

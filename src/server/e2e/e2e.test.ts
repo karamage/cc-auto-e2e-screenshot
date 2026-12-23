@@ -1,16 +1,20 @@
 import { expect, test } from "bun:test";
-import type { RepoSettings, TestPlan } from "../../shared/types.ts";
+import { effectiveVariants, type RepoSettings, type TestPlan } from "../../shared/types.ts";
 import { FakeCommandRunner } from "../exec.ts";
 import { defaultSettings } from "../repo-settings.ts";
 import { buildPlaywrightConfig } from "./config.ts";
 import { buildEvidence, EVIDENCE_END, EVIDENCE_START, mergeEvidence } from "./evidence.ts";
-import { assertShotLimit, effectiveVariants, expectedShots, parsePlan } from "./plan.ts";
+import { assertShotLimit, expectedShots, parsePlan } from "./plan.ts";
 import { findFixedPort } from "./port.ts";
 import { buildWritePrompt, escapeTag, parseJudgement, writeTools } from "./prompt.ts";
+import { advance, parseProgressLine } from "./progress.ts";
 import { isServerFailure, parsePlaywrightReport } from "./report.ts";
 import { extractBrowserErrors, hasStaleViteDeps, readBrowserErrors } from "./trace.ts";
 
-const shot = { id: "list", title: "一覧", path: "/", steps: "", specFile: "list.spec.ts" };
+const shot = {
+  ...{ id: "list", title: "一覧", path: "/", specFile: "list.spec.ts" },
+  ...{ steps: ["開く"], checks: ["一覧が出ている"], data: "" },
+};
 const plan: TestPlan = { shots: [shot], notes: "", skipReason: "", suspectedBug: "" };
 const variants = [
   { id: "light", label: "Light", how: "" },
@@ -235,4 +239,25 @@ test("設定ファイルは、値に引用符や改行があっても TypeScript
   expect(() => new Bun.Transpiler({ loader: "ts" }).transformSync(config)).not.toThrow();
   expect(config).toContain('"PORT":"4900"');
   expect(config).toContain('baseURL: "http://localhost:4900"');
+});
+
+test("進み具合の行だけを読み取り、テストの状態を進める", () => {
+  expect(parseProgressLine("[WebServer] ready")).toBeNull();
+  expect(parseProgressLine("@@cc-auto-e2e {broken")).toBeNull();
+  const lines = [
+    '{"type":"begin","tests":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}',
+    '{"type":"test","id":"a"}',
+    '{"type":"step","title":"Navigate to /"}',
+    '{"type":"end","id":"a","passed":true,"ms":1200}',
+    '{"type":"test","id":"b"}',
+  ];
+  let progress = null as ReturnType<typeof advance>;
+  for (const line of lines) {
+    const event = parseProgressLine(`@@cc-auto-e2e ${line}`);
+    if (event !== null) progress = advance(progress, event);
+  }
+  expect(progress?.tests).toEqual([
+    { id: "a", title: "A", status: "passed", ms: 1200 },
+    { id: "b", title: "B", status: "running", ms: null },
+  ]);
 });

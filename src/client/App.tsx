@@ -1,4 +1,4 @@
-import { fullName, type RepoRef } from "../shared/types.ts";
+import { fullName, isActive, type RepoRef } from "../shared/types.ts";
 import { api } from "./api.ts";
 import { ErrorBox } from "./components/ErrorBox.tsx";
 import { LanguageSwitch } from "./components/LanguageSwitch.tsx";
@@ -6,11 +6,16 @@ import { PullList } from "./components/PullList.tsx";
 import { useLoad } from "./hooks.ts";
 import { t, useLang } from "./i18n.ts";
 import { AddRepoPage } from "./pages/AddRepoPage.tsx";
+import { JobPage } from "./pages/JobPage.tsx";
+import { JobsPage } from "./pages/JobsPage.tsx";
 import { PullPage } from "./pages/PullPage.tsx";
 import { SettingsPage } from "./pages/SettingsPage.tsx";
 import { href, useRoute } from "./route.ts";
 
 const PULLS_INTERVAL_MS = 60_000;
+/** ジョブの一覧は、動いているものがあれば短い間隔で読む */
+const RUNS_ACTIVE_MS = 1500;
+const RUNS_IDLE_MS = 10_000;
 
 function same(a: RepoRef, b: RepoRef): boolean {
   return fullName(a).toLowerCase() === fullName(b).toLowerCase();
@@ -31,8 +36,14 @@ export function App() {
     () => (repo === undefined ? Promise.resolve(null) : api.pulls(repo)),
     () => (repo === undefined ? null : PULLS_INTERVAL_MS),
   );
+  const runs = useLoad("runs", api.runs, (data) =>
+    data?.some((run) => isActive(run.status)) ? RUNS_ACTIVE_MS : RUNS_IDLE_MS,
+  );
+  const jobs = runs.data ?? [];
+  const running = jobs.filter((run) => run.status === "running").length;
+  const queued = jobs.filter((run) => run.status === "queued").length;
   const pull =
-    route.page === "pull" ? pulls.data?.pulls.find((p) => p.number === route.prNumber) : undefined;
+    route.page === "pull" ? pulls.data?.find((p) => p.number === route.prNumber) : undefined;
   const text = t();
 
   return (
@@ -42,7 +53,18 @@ export function App() {
           <span className="brand-mark" aria-hidden="true" />
           CC Auto E2E Screenshot
         </a>
-        <LanguageSwitch />
+        <nav>
+          <a
+            href="#/jobs"
+            aria-current={route.page === "jobs" || route.page === "job" ? "page" : undefined}
+          >
+            {text.jobs.nav}
+            {running + queued > 0 && (
+              <span className="job-count">{text.jobs.active(running, queued)}</span>
+            )}
+          </a>
+          <LanguageSwitch />
+        </nav>
       </header>
 
       <aside className="sidebar">
@@ -83,13 +105,18 @@ export function App() {
             key={repoName}
             repo={repo}
             loaded={pulls}
+            runs={jobs.filter((run) => run.repo === repoName)}
             selected={route.page === "pull" ? route.prNumber : null}
           />
         )}
       </aside>
 
       <main className="main">
-        {route.page === "add" || (repos.data !== null && list.length === 0) ? (
+        {route.page === "jobs" ? (
+          <JobsPage runs={jobs} onChanged={runs.reload} />
+        ) : route.page === "job" ? (
+          <JobPage key={route.id} id={route.id} onChanged={runs.reload} />
+        ) : route.page === "add" || (repos.data !== null && list.length === 0) ? (
           <AddRepoPage
             onAdded={(added) => {
               repos.reload();
@@ -113,7 +140,7 @@ export function App() {
             prNumber={route.prNumber}
             pull={pull}
             onRunChanged={() => {
-              pulls.reload();
+              runs.reload();
               // 最初の実行で調べた起動のしかたが、設定に入っている
               repos.reload();
             }}

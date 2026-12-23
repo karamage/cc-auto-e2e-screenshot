@@ -1,17 +1,10 @@
 import type { Shot, ShotFile, TestPlan, Variant } from "../../shared/types.ts";
 import { ValidationError } from "../errors.ts";
-import { arr, nonEmpty, obj, str } from "../validate.ts";
+import { arr, nonEmpty, obj, str, strArray } from "../validate.ts";
 
 const SHOT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** spec はテストのディレクトリの直下に置く。../ で外に出させない */
 const SPEC_FILE = /^\w[\w.-]*\.spec\.ts$/;
-
-/** 条件を分けないときに使う、ただ 1 つの条件 */
-export const DEFAULT_VARIANT: Variant = { id: "default", label: "Screenshot", how: "" };
-
-export function effectiveVariants(variants: Variant[]): Variant[] {
-  return variants.length === 0 ? [DEFAULT_VARIANT] : variants;
-}
 
 function parseShot(raw: unknown, where: string): Shot {
   const o = obj(raw, where);
@@ -33,7 +26,9 @@ function parseShot(raw: unknown, where: string): Shot {
     id,
     title: nonEmpty(o.title, `${where}.title`),
     path: str(o.path ?? "/", `${where}.path`) || "/",
-    steps: str(o.steps ?? "", `${where}.steps`),
+    steps: strArray(o.steps ?? [], `${where}.steps`),
+    checks: strArray(o.checks ?? [], `${where}.checks`),
+    data: str(o.data ?? "", `${where}.data`),
     specFile,
   };
 }
