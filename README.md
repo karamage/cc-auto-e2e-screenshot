@@ -69,7 +69,7 @@ While a job is in progress you can see its current step, what it is doing right 
 | Variants | Capture every screen under several conditions, such as light and dark, two languages, or desktop and mobile. They appear side by side in the PR |
 | Instructions | Anything Claude should know about this repository, such as how to sign in |
 | Review the tests | Turn the second Claude session on or off |
-| Model | The Claude model to use |
+| Model | The Claude model to use. Choose Opus, Sonnet, Haiku or Fable, or enter a model ID |
 | Post automatically | Turn it off to check the screenshots before posting them |
 | Where to post | PR description or comment |
 

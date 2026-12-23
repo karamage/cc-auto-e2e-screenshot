@@ -73,7 +73,7 @@ export interface RepoSettings {
   autoPost: boolean;
   /** 書いたテストを、別の claude に見直させる */
   reviewTests: boolean;
-  /** null なら claude の設定に任せる */
+  /** claude --model に渡す別名か ID。null なら渡さない */
   model: string | null;
 }
 

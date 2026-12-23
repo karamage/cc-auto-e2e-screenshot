@@ -74,6 +74,64 @@ function Field({ label, help, children }: { label: string; help?: string; childr
   );
 }
 
+/** claude --model が受け付ける別名。それぞれの系統の新しいモデルを指すので、版が上がっても直さなくてよい */
+const MODEL_ALIASES = [
+  { id: "opus", label: "Opus" },
+  { id: "sonnet", label: "Sonnet" },
+  { id: "haiku", label: "Haiku" },
+  { id: "fable", label: "Fable" },
+];
+const OTHER_MODEL = "other";
+
+function ModelFields({
+  model,
+  onChange,
+}: {
+  model: string | null;
+  onChange: (model: string | null) => void;
+}) {
+  // ID を入れている途中に空や別名になっても、入力欄を消さない
+  const [other, setOther] = useState(
+    model !== null && !MODEL_ALIASES.some((alias) => alias.id === model),
+  );
+  const text = t().settings;
+  return (
+    <>
+      <Field label={text.model} help={text.modelHelp}>
+        <select
+          value={other ? OTHER_MODEL : (model ?? "")}
+          onChange={(e) => {
+            const { value } = e.target;
+            setOther(value === OTHER_MODEL);
+            onChange(value === OTHER_MODEL ? null : value || null);
+          }}
+        >
+          <option value="">{text.modelDefault}</option>
+          {MODEL_ALIASES.map(({ id, label }) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+          <option value={OTHER_MODEL}>{text.modelOther}</option>
+        </select>
+      </Field>
+      {other && (
+        <Field label={text.modelId} help={text.modelIdHelp}>
+          <input
+            className="mono"
+            required
+            spellCheck={false}
+            autoCapitalize="off"
+            autoCorrect="off"
+            value={model ?? ""}
+            onChange={(e) => onChange(e.target.value.trim() || null)}
+          />
+        </Field>
+      )}
+    </>
+  );
+}
+
 export function SettingsPage({
   repo,
   onChanged,
@@ -318,13 +376,7 @@ export function SettingsPage({
           />
           {text.reviewTests}
         </label>
-        <Field label={text.model} help={text.modelHelp}>
-          <input
-            className="mono"
-            value={rest.model ?? ""}
-            onChange={(e) => edit({ model: e.target.value.trim() || null })}
-          />
-        </Field>
+        <ModelFields model={rest.model} onChange={(model) => edit({ model })} />
       </fieldset>
 
       <fieldset>

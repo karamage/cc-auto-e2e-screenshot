@@ -39,6 +39,13 @@ test("ファイルの操作を限り、許したツールだけを渡し、promp
   expect(costs).toEqual([0.5]);
 });
 
+test("選んだモデルを --model で渡す", async () => {
+  const runner = new FakeCommandRunner({ claude: { stdout: output('{"items":[]}') } });
+  await new ClaudeClient(runner).runJson({ ...request, model: "opus" }, parse);
+  const cmd = runner.calls[0]?.cmd ?? [];
+  expect(cmd[cmd.indexOf("--model") + 1]).toBe("opus");
+});
+
 test("出力の形が崩れたら、理由を添えて 1 回だけやり直す", async () => {
   let calls = 0;
   const runner = new FakeCommandRunner({
