@@ -19,7 +19,6 @@ export function defaultSettings(): RepoSettings {
     viewport: { width: 1280, height: 800 },
     instructions: "",
     postTo: "body",
-    autoPost: true,
     reviewTests: true,
     model: null,
   };
@@ -161,7 +160,6 @@ export function parseSettings(value: unknown): RepoSettings {
     },
     instructions: str(o.instructions ?? "", "instructions"),
     postTo: postTo as PostTarget,
-    autoPost: o.autoPost !== false,
     reviewTests: o.reviewTests !== false,
     model: modelOrNull(o.model, "model"),
   };

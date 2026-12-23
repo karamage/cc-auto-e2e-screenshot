@@ -150,7 +150,9 @@ async function configure(settings: Partial<RepoSettings> = {}): Promise<void> {
   await repos.update(repo, { ...base, launch, reviewTests: false, ...settings });
 }
 
-const input: StartRunInput = { kind: "all", instruction: "", fresh: false, allowFork: false };
+const input: StartRunInput = {
+  ...{ kind: "all", instruction: "", fresh: false, post: true, allowFork: false },
+};
 
 async function finish(patch: Partial<StartRunInput> = {}): Promise<Run> {
   const start = { ...input, ...patch };
@@ -343,17 +345,33 @@ test("作成だけを行うと、アプリを起動せずに終わり、何を�
   expect(suite?.files.map((f) => f.path)).toEqual(["list.spec.ts"]);
 });
 
-test("実行だけを行うと、claude を呼ばずに、書いてあるテストを流して貼る", async () => {
+test("実行だけを行うと、claude を呼ばずに、書いてあるテストを流して撮る。貼るのは人が確かめてから", async () => {
   await configure();
   await expect(finish({ kind: "test" })).rejects.toThrow("先にテストを作ってください");
   answers = [writes(plan)];
   await finish({ kind: "write" });
   results = ["pass"];
-  const run = await finish({ kind: "test" });
+  const run = await finish({ kind: "test", post: false });
   expect(run.status).toBe("succeeded");
-  expect(run.steps.map((r) => r.step)).toEqual(["prepare", "launch", "setup", "test", "post"]);
+  expect(run.steps.map((r) => r.step)).toEqual(["prepare", "launch", "setup", "test"]);
   expect(run.progress?.tests).toEqual([{ id: "1", title: "一覧", status: "passed", ms: 5 }]);
+  expect([posted(), run.postedAt]).toEqual([false, null]);
+  await service.post(run.id);
   expect(posted()).toBe(true);
+  expect(run.postedAt).not.toBeNull();
+});
+
+test("続けて貼るよう頼んだ実行は、もう一度行うときも続けて貼る", async () => {
+  await configure();
+  answers = [writes(plan)];
+  await finish({ kind: "write" });
+  for (const post of [true, false]) {
+    results = ["pass", "pass"];
+    const first = await finish({ kind: "test", post });
+    const again = await service.rerun(first.id, "ja");
+    while (isActive(again.status)) await Bun.sleep(2);
+    expect([first.postedAt !== null, again.postedAt !== null]).toEqual([post, post]);
+  }
 });
 
 test("作り直しに失敗したら、前のテストに戻す", async () => {

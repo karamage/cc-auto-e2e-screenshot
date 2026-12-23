@@ -176,9 +176,9 @@ export function SettingsPage({
     onChanged();
   };
   const submit = async (): Promise<void> => {
-    const { viewport, instructions, postTo, autoPost, reviewTests, model } = rest;
+    const { viewport, instructions, postTo, reviewTests, model } = rest;
     await store({
-      ...{ viewport, instructions, postTo, autoPost, reviewTests, model },
+      ...{ viewport, instructions, postTo, reviewTests, model },
       variants: variants.map((v) => v.variant),
       ...launchPatch(launch, loadedLaunch),
     });
@@ -381,14 +381,6 @@ export function SettingsPage({
 
       <fieldset>
         <legend>{text.posting}</legend>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={rest.autoPost}
-            onChange={(e) => edit({ autoPost: e.target.checked })}
-          />
-          {text.autoPost}
-        </label>
         <Field label={text.postTo}>
           <select
             value={rest.postTo}

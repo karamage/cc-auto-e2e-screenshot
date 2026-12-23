@@ -69,7 +69,10 @@ export class RunService {
       }
       const run = await this.deps.runs.create({
         kind: input.kind,
-        planned: plannedSteps(input.kind, repo.settings),
+        planned: plannedSteps(input.kind, {
+          reviewTests: repo.settings.reviewTests,
+          post: input.post,
+        }),
         repo: fullName(repo),
         prNumber,
         prTitle: pull.title,
@@ -93,9 +96,10 @@ export class RunService {
 
   /** 同じ内容でもう一度行う。fork の PR は、中身が変わっていることがあるので PR の画面から確かめ直す */
   async rerun(id: string, lang: Lang): Promise<Run> {
-    const { repo, prNumber, kind, instruction, fresh } = this.deps.runs.get(id);
+    const { repo, prNumber, kind, instruction, fresh, planned } = this.deps.runs.get(id);
     const [owner = "", name = ""] = repo.split("/");
-    const input = { kind, instruction, fresh, allowFork: false };
+    const post = planned.includes("post");
+    const input = { kind, instruction, fresh, post, allowFork: false };
     return await this.start({ owner, name }, prNumber, input, lang);
   }
 
@@ -121,7 +125,7 @@ export class RunService {
     this.active.get(id)?.abort.abort();
   }
 
-  /** 自動で貼らない設定のときや、貼るところで失敗したときに、撮ったものを貼る */
+  /** 撮ったものを PR に貼る。人が画像を確かめてから呼ぶ */
   async post(id: string): Promise<Run> {
     const { runs, repos, runner } = this.deps;
     const run = runs.get(id);
@@ -223,8 +227,8 @@ export class RunService {
               ? "スクリーンショットを PR に貼りました"
               : "Screenshots posted to the PR"
             : ja
-              ? "スクリーンショットを撮りました"
-              : "Screenshots are ready",
+              ? "スクリーンショットを撮りました。確かめて PR に貼れます"
+              : "The screenshots are ready to check and post",
       skipped: ja ? "画面に影響する変更はありませんでした" : "Nothing visible changed",
       needs_attention: ja ? "確認が必要です" : "Needs your attention",
       failed: ja ? "失敗しました" : "Failed",

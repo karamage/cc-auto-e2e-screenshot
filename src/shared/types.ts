@@ -69,8 +69,6 @@ export interface RepoSettings {
   /** テストを書く claude への、このリポジトリに固有の指示（ログインのしかたなど） */
   instructions: string;
   postTo: PostTarget;
-  /** false なら撮影までで止め、人が画面で確かめてから貼る */
-  autoPost: boolean;
   /** 書いたテストを、別の claude に見直させる */
   reviewTests: boolean;
   /** claude --model に渡す別名か ID。null なら渡さない */
@@ -179,7 +177,7 @@ export interface TestRound {
 export const RUN_STEPS = ["prepare", "launch", "write", "review", "setup", "test", "post"] as const;
 export type RunStep = (typeof RUN_STEPS)[number];
 
-/** write はテストを書くところまで、test は書いてあるテストを流して貼るまで、all は両方を続けて行う */
+/** write はテストを書くところまで、test は書いてあるテストを流して撮るところまで、all は両方を続けて行う */
 export const RUN_KINDS = ["write", "test", "all"] as const;
 export type RunKind = (typeof RUN_KINDS)[number];
 
@@ -189,13 +187,13 @@ const STEPS_BY_KIND: Record<RunKind, readonly RunStep[]> = {
   all: RUN_STEPS,
 };
 
-/** この実行で通る段階。設定で省くものは除く */
+/** この実行で通る段階。PR に貼るのは、続けて貼るよう頼まれたときだけ */
 export function plannedSteps(
   kind: RunKind,
-  settings: Pick<RepoSettings, "reviewTests" | "autoPost">,
+  options: { reviewTests: boolean; post: boolean },
 ): RunStep[] {
   return STEPS_BY_KIND[kind].filter(
-    (step) => (step !== "review" || settings.reviewTests) && (step !== "post" || settings.autoPost),
+    (step) => (step !== "review" || options.reviewTests) && (step !== "post" || options.post),
   );
 }
 
@@ -293,6 +291,8 @@ export interface StartRunInput {
   kind: RunKind;
   instruction: string;
   fresh: boolean;
+  /** 撮れたら、続けて PR に貼る。false なら、人が画像を確かめてから貼る */
+  post: boolean;
   allowFork: boolean;
 }
 

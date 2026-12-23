@@ -1,5 +1,13 @@
 import type { Lang } from "../shared/i18n.ts";
-import type { Cause, LogKind, RunKind, RunStatus, RunStep, TestProgress } from "../shared/types.ts";
+import type {
+  Cause,
+  LogKind,
+  PostTarget,
+  RunKind,
+  RunStatus,
+  RunStep,
+  TestProgress,
+} from "../shared/types.ts";
 
 /** 画面の文言。ja に足したら en にも足さないと型エラーになる */
 const ja = {
@@ -67,14 +75,26 @@ const ja = {
   },
   start: {
     title: "2. 実行",
-    auto: "アプリを起動してテストを流し、撮れた画像を PR に貼ります。",
-    manual: "アプリを起動してテストを流し、画像を撮ります。画像は、確かめてから PR に貼れます。",
+    about: "アプリを起動してテストを流し、画像を撮ります。",
     needTests: "先にテストを作ってください。",
-    submitPost: "実行して PR に貼る",
     submit: "実行して撮る",
+    thenPost: "撮れたら、確かめずに続けて PR に貼る",
     running: "この PR のジョブが動いています。",
     forkMessage: "fork からの PR です。書いた人のコードがこの PC で動きます。",
     forkConfirm: "確かめたので実行する",
+  },
+  post: {
+    title: "3. PR に貼る",
+    needShots: "先に実行して、画像を撮ってください。",
+    about: {
+      body: "撮れた画像を PR の本文に貼ります。",
+      comment: "撮れた画像を PR にコメントで貼ります。",
+    } as Record<PostTarget, string>,
+    replace: "前に貼ったものは差し替えます。",
+    submit: "PR に貼る",
+    again: "もう一度貼る",
+    submitting: "貼っています…",
+    posted: (when: string) => `${when} に PR へ貼りました`,
   },
   jobs: {
     title: "ジョブ",
@@ -105,10 +125,6 @@ const ja = {
   run: {
     stop: "止める",
     stopping: "止めています…",
-    post: "PR に貼る",
-    repost: "もう一度貼る",
-    posting: "貼っています…",
-    posted: (when: string) => `${when} に PR へ貼りました`,
     openPr: "GitHub で開く",
     now: "いま",
     waiting: "ほかのジョブが終わるのを待っています",
@@ -215,7 +231,6 @@ const ja = {
     modelId: "モデルの ID",
     modelIdHelp: "claude --model に渡します。例: claude-opus-5-6",
     posting: "PR への貼り付け",
-    autoPost: "撮れたら自動で貼る",
     postTo: "貼る場所",
     body: "PR の本文",
     comment: "コメント",
@@ -291,15 +306,26 @@ const en: Messages = {
   },
   start: {
     title: "2. Run",
-    auto: "Starts the app, runs the tests, and posts the screenshots to the PR.",
-    manual:
-      "Starts the app, runs the tests, and takes the screenshots. You can check them before posting to the PR.",
+    about: "Starts the app, runs the tests, and takes the screenshots.",
     needTests: "Create the tests first.",
-    submitPost: "Run and post to PR",
     submit: "Run and capture",
+    thenPost: "Post them to the PR right away, without checking",
     running: "A job for this PR is in progress.",
     forkMessage: "This PR comes from a fork. Its author's code will run on your computer.",
     forkConfirm: "I checked it, run",
+  },
+  post: {
+    title: "3. Post to PR",
+    needShots: "Run the tests first to take the screenshots.",
+    about: {
+      body: "Adds the screenshots to the PR description.",
+      comment: "Posts the screenshots as a comment on the PR.",
+    },
+    replace: "This replaces the ones posted before.",
+    submit: "Post to PR",
+    again: "Post again",
+    submitting: "Posting…",
+    posted: (when) => `Posted to the PR ${when}`,
   },
   jobs: {
     title: "Jobs",
@@ -330,10 +356,6 @@ const en: Messages = {
   run: {
     stop: "Stop",
     stopping: "Stopping…",
-    post: "Post to PR",
-    repost: "Post again",
-    posting: "Posting…",
-    posted: (when) => `Posted to the PR ${when}`,
     openPr: "Open on GitHub",
     now: "Now",
     waiting: "Waiting for other jobs to finish",
@@ -433,7 +455,6 @@ const en: Messages = {
     modelId: "Model ID",
     modelIdHelp: "Passed to claude --model. Example: claude-opus-5-6",
     posting: "Posting to the PR",
-    autoPost: "Post automatically once captured",
     postTo: "Where to post",
     body: "PR description",
     comment: "Comment",

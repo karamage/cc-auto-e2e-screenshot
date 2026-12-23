@@ -6,7 +6,7 @@ import {
   type PullRequest,
   type Repo,
   type Run,
-  type RunKind,
+  type StartRunInput,
   type TestSuite,
 } from "../../shared/types.ts";
 import { api } from "../api.ts";
@@ -17,13 +17,13 @@ import { JobTable } from "../components/JobTable.tsx";
 import { RunStatus } from "../components/RunStatus.tsx";
 import { TestSuiteView } from "../components/TestSuiteView.tsx";
 import { formatWhen } from "../format.ts";
-import { type Loaded, useAction, useLoad, useRun } from "../hooks.ts";
+import { useAction, useLoad, useRun } from "../hooks.ts";
 import { t, useLang } from "../i18n.ts";
 import { jobHref } from "../route.ts";
 
-type Start = (kind: RunKind, instruction?: string, fresh?: boolean) => Promise<boolean>;
+type Start = (input: Pick<StartRunInput, "kind"> & Partial<StartRunInput>) => Promise<boolean>;
 
-/** PR 1 件。テストを作って中身を確かめ、実行して画像を確かめるまでを、上から順に並べる */
+/** PR 1 件。テストを作って中身を確かめ、実行して画像を確かめ、PR に貼るまでを、上から順に並べる */
 export function PullPage({
   repo,
   prNumber,
@@ -64,9 +64,10 @@ export function PullPage({
     action.busy || (runs[0] !== undefined && isActive(latest.data?.status ?? runs[0].status));
   const isFork = pull?.isFork ?? false;
   // fork の PR は、ボタンの側で確かめてから呼ぶ
-  const start: Start = (kind, instruction = "", fresh = false) =>
+  const start: Start = (input) =>
     action.run(async () => {
-      await api.start(repo, prNumber, { kind, instruction, fresh, allowFork: isFork });
+      const defaults = { instruction: "", fresh: false, post: false, allowFork: isFork };
+      await api.start(repo, prNumber, { ...defaults, ...input });
       reload();
       onRunChanged();
     });
@@ -108,7 +109,19 @@ export function PullPage({
       {detail.data !== null && (
         <>
           <Tests {...{ repo, pull, tests, isFork, busy, start }} />
-          <Execute {...{ repo, isFork, busy, start, result }} ready={hasShots(tests)} />
+          <Execute {...{ isFork, busy, start }} ready={hasShots(tests)} result={result.data} />
+          <Post
+            // 別の実行の画像に替わったら、前の失敗を残さない
+            key={capturedId}
+            repo={repo}
+            run={result.data}
+            onChanged={() => {
+              result.reload();
+              // ジョブの一覧にも、貼ったことを出す
+              reload();
+              onRunChanged();
+            }}
+          />
         </>
       )}
       {runs.length > 0 && (
@@ -239,6 +252,7 @@ function WriteForm({
   const [instruction, setInstruction] = useState("");
   const [fresh, setFresh] = useState(false);
   const [thenRun, setThenRun] = useState(false);
+  const [thenPost, setThenPost] = useState(false);
   const text = t().tests;
   const label = !existing
     ? text.create
@@ -269,13 +283,18 @@ function WriteForm({
         <input type="checkbox" checked={thenRun} onChange={(e) => setThenRun(e.target.checked)} />
         {text.thenRun}
       </label>
+      {thenRun && <ThenPost checked={thenPost} onChange={setThenPost} />}
       <div className="actions">
         <StartButton
           {...{ isFork, label }}
           busy={busy || nothingToDo}
           primary={!existing || outdated}
           onStart={() =>
-            void start(thenRun ? "all" : "write", instruction, fresh).then((ok) => {
+            void start({
+              kind: thenRun ? "all" : "write",
+              post: thenRun && thenPost,
+              ...{ instruction, fresh },
+            }).then((ok) => {
               if (!ok) return;
               setInstruction("");
               setFresh(false);
@@ -287,68 +306,95 @@ function WriteForm({
   );
 }
 
+function ThenPost({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {t().start.thenPost}
+    </label>
+  );
+}
+
 function Execute({
-  repo,
   isFork,
   busy,
   start,
   ready,
   result,
 }: {
-  repo: Repo;
   isFork: boolean;
   busy: boolean;
   start: Start;
   ready: boolean;
-  result: Loaded<Run | null>;
+  result: Run | null;
 }) {
+  const [thenPost, setThenPost] = useState(false);
   const text = t().start;
-  const { autoPost } = repo.settings;
   return (
     <section className="stage" aria-labelledby="run-heading">
       <h2 id="run-heading">{text.title}</h2>
-      <p>{ready ? (autoPost ? text.auto : text.manual) : text.needTests}</p>
+      <p>{ready ? text.about : text.needTests}</p>
       {ready && (
-        <div className="actions">
-          <StartButton
-            {...{ isFork, busy }}
-            primary
-            label={autoPost ? text.submitPost : text.submit}
-            onStart={() => void start("test")}
-          />
-          {busy && <span className="muted">{text.running}</span>}
-        </div>
+        <>
+          <ThenPost checked={thenPost} onChange={setThenPost} />
+          <div className="actions">
+            <StartButton
+              {...{ isFork, busy }}
+              primary
+              label={text.submit}
+              onStart={() => void start({ kind: "test", post: thenPost })}
+            />
+            {busy && <span className="muted">{text.running}</span>}
+          </div>
+        </>
       )}
-      {result.data !== null && <Captured run={result.data} onChanged={result.reload} />}
+      {result !== null && result.shots.length > 0 && <ContactSheet run={result} />}
     </section>
   );
 }
 
-/** 撮れた画像と、PR に貼るボタン */
-function Captured({ run, onChanged }: { run: Run; onChanged: () => void }) {
+/** 撮れた画像を確かめたあとに、PR に貼る */
+function Post({
+  repo,
+  run,
+  onChanged,
+}: {
+  repo: Repo;
+  /** 画像を撮れた実行。無ければ null */
+  run: Run | null;
+  onChanged: () => void;
+}) {
   const lang = useLang();
   const post = useAction();
-  const text = t().run;
-  if (run.shots.length === 0) return null;
+  const text = t().post;
+  const ready = run !== null && run.shots.length > 0;
   return (
-    <>
-      <ContactSheet run={run} />
+    <section className="stage" aria-labelledby="post-heading">
+      <h2 id="post-heading">{text.title}</h2>
+      <p>{ready ? text.about[repo.settings.postTo] : text.needShots}</p>
+      {ready && run.postedAt !== null && <p className="muted">{text.replace}</p>}
       {post.error !== null && <ErrorBox error={post.error} />}
-      <div className="actions">
-        {!isActive(run.status) && (
+      {ready && (
+        <div className="actions">
           <button
             type="button"
             data-variant={run.postedAt === null ? "primary" : undefined}
-            disabled={post.busy}
+            disabled={post.busy || isActive(run.status)}
             onClick={() => void post.run(() => api.post(run.id)).then(onChanged)}
           >
-            {post.busy ? text.posting : run.postedAt === null ? text.post : text.repost}
+            {post.busy ? text.submitting : run.postedAt === null ? text.submit : text.again}
           </button>
-        )}
-        {run.postedAt !== null && (
-          <span className="muted">{text.posted(formatWhen(run.postedAt, lang))}</span>
-        )}
-      </div>
-    </>
+          {run.postedAt !== null && (
+            <span className="muted">{text.posted(formatWhen(run.postedAt, lang))}</span>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

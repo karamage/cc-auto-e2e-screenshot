@@ -18,7 +18,7 @@ CC Auto E2E Screenshot is a desktop app for macOS and Linux. It uses the [Claude
 
 ## How it works
 
-Writing the tests and running them are separate jobs, so you can read what the tests do before anything runs. You can also chain them with one checkbox.
+Writing the tests, running them, and posting to the PR are separate steps, so you can read what the tests do before anything runs and check the screenshots before anything is posted. Checkboxes let you chain the steps.
 
 **Create tests**
 
@@ -33,9 +33,14 @@ The PR page then lists every screen with the steps, the checks, and the data it 
 
 1. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
 2. **Run and capture.** If a test fails, Claude decides whether the test, the PR or the environment is to blame. It fixes test problems and tries again, up to twice.
-3. **Post the screenshots** to the PR description or as a comment. Posting again replaces the previous section and leaves the rest of the description as it is.
 
-Nothing is posted if the PR seems to have a bug, if the tests still fail, or if someone pushed to the PR in the meantime. The app tells you why instead. If the PR changes nothing visible, no tests are written.
+The PR page then shows the screenshots.
+
+**Post to PR**
+
+The screenshots go into the PR description or a comment. Posting again replaces the previous section and leaves the rest of the description as it is.
+
+Nothing is posted if the tests still fail, or if someone pushed to the PR after the capture. The app tells you why instead. If the PR seems to have a bug, the app stops and tells you before posting, even if you chained the steps. If the PR changes nothing visible, no tests are written.
 
 ## Install
 
@@ -54,7 +59,8 @@ Playwright and Chromium are installed into the app's data directory on the first
 
 1. Press **Add repository** and enter `owner/repo`, a GitHub URL, or the path of a local clone. You can add as many as you like. Use a path if the app needs git-ignored files such as `.env.local` from your clone.
 2. Choose a pull request and press **Create tests**. You can add instructions, such as "also capture the error state".
-3. Read what the tests do, then press **Run**.
+3. Read what the tests do, then press **Run and capture**.
+4. Check the screenshots, then press **Post to PR**.
 
 ### Jobs
 
@@ -70,7 +76,6 @@ While a job is in progress you can see its current step, what it is doing right 
 | Instructions | Anything Claude should know about this repository, such as how to sign in |
 | Review the tests | Turn the second Claude session on or off |
 | Model | The Claude model to use. Choose Opus, Sonnet, Haiku or Fable, or enter a model ID |
-| Post automatically | Turn it off to check the screenshots before posting them |
 | Where to post | PR description or comment |
 
 ## Where data is kept

@@ -178,6 +178,7 @@ export function createApp(deps: AppDeps): Hono {
       kind: body.kind as RunKind,
       instruction: str(body.instruction ?? "", "instruction"),
       fresh: body.fresh === true,
+      post: body.post === true,
       allowFork: body.allowFork === true,
     };
     return c.json(await service.start(repoParam(c), numberParam(c), input, requestLang(c)), 201);

@@ -96,7 +96,7 @@ export function noTests(): ConflictError {
 class LaunchFailure extends ExternalCommandError {}
 
 /**
- * 1 件の PR に対する実行。worktree の用意からスクリーンショットを PR に貼るまでを順に進める。
+ * 1 件の PR に対する実行。worktree の用意からスクリーンショットを撮るまで、頼まれていれば PR に貼るまでを順に進める。
  * claude が書けるのはテストのディレクトリだけで、PR の worktree は読ませるだけにする
  */
 export class Pipeline {
@@ -177,7 +177,7 @@ export class Pipeline {
         suspectedBug,
       );
     }
-    if (this.settings.autoPost) {
+    if (run.planned.includes("post")) {
       await this.step("post", () => postEvidence(this.github, deps.runs, this.repo, run));
     }
   }
