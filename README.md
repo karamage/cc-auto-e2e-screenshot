@@ -1,0 +1,96 @@
+<div align="center">
+  <img src="assets/icon.png" alt="CC Auto E2E Screenshot logo" width="120" height="120">
+
+  <h1>CC Auto E2E Screenshot</h1>
+
+  <p>Pick a pull request. AI writes E2E tests for the screens it changes, runs them on your machine, and posts the screenshots to the PR.</p>
+
+  <p><a href="README.ja.md">日本語の README はこちら</a></p>
+</div>
+
+CC Auto E2E Screenshot is a desktop app for macOS and Linux. It uses the [Claude Code](https://claude.com/claude-code) and [GitHub CLI](https://cli.github.com) you already have on your machine. It works with any repository that contains a web app, and the repository itself needs no setup.
+
+> [!WARNING]
+> Running a pull request executes its code on your computer with your user's permissions, without a sandbox. Only run pull requests whose authors you trust, or whose diff you have read. See [SECURITY.md](SECURITY.md).
+
+> [!NOTE]
+> This is an independent project, not affiliated with or endorsed by Anthropic. Screenshots are posted from **your** GitHub account, and Claude usage counts against **your** plan or API key.
+
+## What happens when you press Run
+
+1. **Fetch the PR** into a git worktree that only this app uses. Your own working files and branches are not touched.
+2. **Find out how to run the app.** On the first run, Claude reads the repository and works out the setup and start commands. They are saved, and you can edit them.
+3. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
+4. **Write the tests.** Claude reads the diff, decides which screens a reviewer needs to see, and writes Playwright tests for them. API calls to servers outside the app are mocked.
+5. **Review the tests.** A second Claude session looks for missing screens and wrong mocks. You can turn this off.
+6. **Run and capture.** If a test fails, Claude decides whether the test, the PR or the environment is to blame. It fixes test problems and tries again, up to twice.
+7. **Post the screenshots** to the PR description or as a comment. Posting again replaces the previous section and leaves the rest of the description as it is.
+
+Nothing is posted if the PR seems to have a bug, if the tests still fail, or if someone pushed to the PR in the meantime. The app tells you why instead. If the PR changes nothing visible, the run ends without screenshots.
+
+## Install
+
+You need:
+
+- macOS 11 or later, or x86_64 Linux
+- [git](https://git-scm.com) and [Node.js](https://nodejs.org) (including npm)
+- [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. It must support `gh pr edit --attach`
+- [Claude Code](https://claude.com/claude-code), signed in. It must support `--restricted`
+
+Download the app from the [latest release](https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest). On macOS, open the DMG and drag the app to Applications.
+
+Playwright and Chromium are installed into the app's data directory on the first run.
+
+## Use
+
+1. Press **Add repository** and enter `owner/repo`, a GitHub URL, or the path of a local clone. You can add as many as you like. Use a path if the app needs git-ignored files such as `.env.local` from your clone.
+2. Choose a pull request and press **Run**. You can add instructions, such as "also capture the error state".
+3. Watch the progress, or do something else. You get a notification when it finishes.
+
+Running the same PR again updates the existing tests instead of starting over.
+
+### Repository settings
+
+| Setting | What it does |
+| --- | --- |
+| Running the app | Setup command, start command, URL, port, environment variables, and files to copy from your clone |
+| Viewport | Size of the browser window |
+| Variants | Capture every screen under several conditions, such as light and dark, two languages, or desktop and mobile. They appear side by side in the PR |
+| Instructions | Anything Claude should know about this repository, such as how to sign in |
+| Review the tests | Turn the second Claude session on or off |
+| Model | The Claude model to use |
+| Post automatically | Turn it off to check the screenshots before posting them |
+| Where to post | PR description or comment |
+
+## Where data is kept
+
+Everything is in `~/.config/cc-auto-e2e-screenshot/`. Set `CC_AUTO_E2E_HOME` to move it.
+
+| Path | Contents |
+| --- | --- |
+| `repos.json` | Repositories and their settings, including the environment variables you enter |
+| `repos/` | Clones made by the app |
+| `worktrees/` | One worktree per PR, removed after the PR is closed |
+| `playwright/` | Playwright, and the tests written for each PR |
+| `runs/` | Logs and screenshots of the last 100 runs |
+
+## Develop
+
+You need [Bun](https://bun.sh), and Rust to build the desktop app.
+
+```sh
+bun install
+bun run start          # build the UI and open the app in your browser
+bun run check          # types, lint, format, tests
+bun run app:dev        # run as a desktop app
+bun run app:dmg        # build an unsigned DMG
+bun run release:mac    # build signed and notarized DMGs (needs a Developer ID)
+```
+
+To work on the UI, run `bun run dev:server` and `bun run dev:client` side by side.
+
+The desktop app is a [Tauri](https://tauri.app) shell that starts a small server as a sidecar. The server is a [Hono](https://hono.dev) app bundled into one file and run by [txiki.js](https://github.com/saghul/txiki.js), so the app stays small. The same server runs on Bun during development.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,64 @@
+import { expect, test } from "bun:test";
+import type { LaunchConfig, PullRequest } from "../shared/types.ts";
+import { matches } from "./components/PullList.tsx";
+import { formatElapsed, formatEnv, parseEnv, splitLines } from "./format.ts";
+import { launchPatch } from "./pages/SettingsPage.tsx";
+import { parseRoute } from "./route.ts";
+
+test("URL の # から画面を決める", () => {
+  const repo = { owner: "acme", name: "demo" };
+  expect(parseRoute("")).toEqual({ page: "home" });
+  expect(parseRoute("#/add")).toEqual({ page: "add" });
+  expect(parseRoute("#/acme/demo")).toEqual({ page: "repo", repo });
+  expect(parseRoute("#/acme/demo/settings")).toEqual({ page: "settings", repo });
+  expect(parseRoute("#/acme/demo/12")).toEqual({ page: "pull", repo, prNumber: 12 });
+  expect(parseRoute("#/acme/demo/0x1")).toEqual({ page: "repo", repo });
+  // add という名前の owner のリポジトリも開ける
+  expect(parseRoute("#/add/demo").page).toBe("repo");
+});
+
+test("経過時間", () => {
+  const from = "2026-01-01T00:00:00Z";
+  expect(formatElapsed(from, "2026-01-01T00:02:05Z")).toBe("2:05");
+  expect(formatElapsed(from, "2026-01-01T01:02:05Z")).toBe("1:02:05");
+});
+
+test("環境変数の欄は、値に = があっても往復できる", () => {
+  const env = { A: "1=2", B: "" };
+  expect(parseEnv(formatEnv(env))).toEqual({ env, invalid: null });
+  expect(parseEnv("A=1\nbroken").invalid).toBe("broken");
+  expect(splitLines(" a \n\nb")).toEqual(["a", "b"]);
+});
+
+test("PR は番号、タイトル、作成者で絞り込める", () => {
+  const pull = { number: 12, title: "Fix header", author: "alex" } as PullRequest;
+  expect(matches(pull, "")).toBe(true);
+  expect(matches(pull, "header ALEX")).toBe(true);
+  expect(matches(pull, "#12")).toBe(true);
+  expect(matches(pull, "footer")).toBe(false);
+});
+
+const launch: LaunchConfig = {
+  setup: null,
+  server: {
+    ...{ command: "npm run dev", scheme: "http", host: "localhost", readyPath: "/" },
+    ...{ port: null, env: {}, copyFiles: [] },
+  },
+};
+const form = {
+  ...{ setup: "", command: "npm run dev", scheme: "http" as const, host: "localhost" },
+  ...{ readyPath: "/", port: "", env: "", copyFiles: "" },
+};
+
+test("起動方法は、触ったときだけ手動の設定として送る", () => {
+  expect(launchPatch(form, launch)).toEqual({});
+  expect(launchPatch({ ...form, port: "3000" }, launch)).toMatchObject({
+    launchSource: "manual",
+    launch: { setup: null, server: { port: 3000 } },
+  });
+  expect(launchPatch({ ...form, command: "" }, launch)).toEqual({
+    launch: null,
+    launchSource: "auto",
+  });
+  expect(() => launchPatch({ ...form, env: "X" }, launch)).toThrow("NAME=value");
+});
