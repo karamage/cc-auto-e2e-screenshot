@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#151515" media="(prefers-color-scheme: dark)" />
+    <title>CC Auto E2E Screenshot — AI Playwright Screenshots for GitHub PRs</title>
+    <meta
+      name="description"
+      content="Desktop app for macOS and Linux that uses local Claude Code and GitHub CLI to write Playwright E2E tests for pull requests, capture screenshots, and post them."
+    />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="https://karamage.github.io/cc-auto-e2e-screenshot/" />
+    <link rel="alternate" hreflang="en" href="https://karamage.github.io/cc-auto-e2e-screenshot/" />
+    <link rel="alternate" hreflang="ja" href="https://karamage.github.io/cc-auto-e2e-screenshot/ja/" />
+    <link rel="alternate" hreflang="x-default" href="https://karamage.github.io/cc-auto-e2e-screenshot/" />
+
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CC Auto E2E Screenshot" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="ja_JP" />
+    <meta property="og:url" content="https://karamage.github.io/cc-auto-e2e-screenshot/" />
+    <meta property="og:title" content="CC Auto E2E Screenshot — AI Playwright Screenshots for GitHub PRs" />
+    <meta
+      property="og:description"
+      content="Pick a pull request. Local Claude Code writes Playwright E2E tests for the screens it changes, runs them in an isolated worktree, and posts screenshots to the PR."
+    />
+    <meta property="og:image" content="https://karamage.github.io/cc-auto-e2e-screenshot/assets/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="CC Auto E2E Screenshot desktop app showing light and dark pull request screenshots beside the Claude Code run log"
+    />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="CC Auto E2E Screenshot — AI Playwright Screenshots for GitHub PRs" />
+    <meta
+      name="twitter:description"
+      content="Desktop app for macOS and Linux. Local Claude Code writes Playwright E2E tests for GitHub pull requests, runs them on your machine, and posts screenshots to the PR."
+    />
+    <meta name="twitter:image" content="https://karamage.github.io/cc-auto-e2e-screenshot/assets/og.png" />
+
+    <link rel="stylesheet" href="./styles.css" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "CC Auto E2E Screenshot",
+            "url": "https://karamage.github.io/cc-auto-e2e-screenshot/",
+            "description": "A desktop app for macOS and Linux that uses local Claude Code and GitHub CLI to write Playwright E2E tests for changed screens in a GitHub pull request, run them locally in an isolated git worktree, and post the screenshots to the PR.",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "macOS 11+, Linux x86_64",
+            "softwareVersion": "0.2.0",
+            "license": "https://opensource.org/licenses/MIT",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "downloadUrl": "https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest",
+            "installUrl": "https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest",
+            "codeRepository": "https://github.com/karamage/cc-auto-e2e-screenshot",
+            "screenshot": "https://karamage.github.io/cc-auto-e2e-screenshot/assets/screenshot.png",
+            "image": "https://karamage.github.io/cc-auto-e2e-screenshot/assets/og.png",
+            "softwareRequirements": "git, Node.js (with npm), GitHub CLI (with gh pr edit --attach), Claude Code (with --restricted)",
+            "featureList": [
+              "Generates Playwright E2E tests from GitHub pull request diffs using local Claude Code",
+              "Runs pull requests in isolated git worktrees without touching working files or branches",
+              "Mocks external API requests and runs a second AI review pass for missing screens or mocks",
+              "Captures multiple visual variants side by side (light and dark, locales, desktop and mobile)",
+              "Separates test creation, local execution, and posting to the PR description or comment",
+              "Includes on-demand Fix with AI diagnosis when setup, startup, or tests fail"
+            ],
+            "author": {
+              "@type": "Person",
+              "name": "karamage",
+              "url": "https://github.com/karamage"
+            }
+          },
+          {
+            "@type": "HowTo",
+            "name": "How to capture and post pull request screenshots with CC Auto E2E Screenshot",
+            "description": "Use local Claude Code, Playwright, and GitHub CLI to verify changed UI screens and attach screenshots to a GitHub PR.",
+            "step": [
+              {
+                "@type": "HowToStep",
+                "position": 1,
+                "name": "Add a repository",
+                "text": "Enter owner/repo, a GitHub URL, or the path to a local clone if the web app needs git-ignored files such as .env.local."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 2,
+                "name": "Create Playwright tests",
+                "text": "Select a pull request, optionally add instructions, and press Create tests. Claude reads the diff in an isolated git worktree and writes Playwright tests."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 3,
+                "name": "Run and capture screenshots",
+                "text": "Review the generated test steps and code, then press Run and capture to start the app locally and take screenshots across configured variants."
+              },
+              {
+                "@type": "HowToStep",
+                "position": 4,
+                "name": "Post to the pull request",
+                "text": "Inspect the screenshots side by side and press Post to PR to insert or update the screenshot section in the PR description or a comment."
+              }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does the target repository need Playwright or CI configuration?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. The repository needs no configuration, no Playwright dependency, and no GitHub Actions workflow. Playwright and Chromium are installed into the app's own data directory on the first run."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does this send code to a third-party SaaS server, and how is Claude billed?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "There is no third-party server. The app runs locally on your machine using your own Claude Code and GitHub CLI. Screenshots are posted from your GitHub account, and Claude usage counts against your Claude plan or API key."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Will running a PR modify my current git branch or uncommitted files?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Each pull request is fetched into a dedicated git worktree inside ~/.config/cc-auto-e2e-screenshot/worktrees/. Your own working files and branches are never touched, and worktrees are removed after the PR closes."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What happens if a test fails or the pull request has a bug?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Nothing is posted if tests fail, if someone pushed new commits after capture, or if the PR appears to contain a bug. A Fix with AI button appears next to failed jobs and runs only when you press it."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can it capture light and dark themes or multiple viewports?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Repository settings support variants so every screen can be captured under several conditions such as light and dark mode, two languages, or desktop and mobile viewports, displayed side by side."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is Windows supported, and can I build the app from source?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Prebuilt releases target macOS 11+ (Apple Silicon and Intel) and x86_64 Linux (.deb and AppImage). The repository is MIT-licensed and built with Bun, React, Hono, txiki.js, and Tauri."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./" aria-label="CC Auto E2E Screenshot home">
+          <svg class="mark" viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
+            <path d="M2 5.4V3.7A1.7 1.7 0 0 1 3.7 2h1.7" />
+            <path d="M10.6 2h1.7A1.7 1.7 0 0 1 14 3.7v1.7" />
+            <path d="M5.4 14H3.7A1.7 1.7 0 0 1 2 12.3v-1.7" />
+            <path class="mark-check" d="m7.6 10.6 3 3L15 8.9" />
+          </svg>
+          <span>CC Auto E2E Screenshot</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="#how-it-works">How it works</a>
+          <a href="#features">Capabilities</a>
+          <a href="#security">Security</a>
+          <a href="#install">Install</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+
+        <div class="header-tools">
+          <a class="tool-btn" href="./ja/" hreflang="ja" lang="ja">日本語</a>
+          <button
+            type="button"
+            class="tool-btn"
+            data-theme-toggle
+            data-label-light="Light"
+            data-label-dark="Dark"
+            aria-label="Toggle color theme"
+          >
+            Dark
+          </button>
+          <a
+            class="tool-btn"
+            href="https://github.com/karamage/cc-auto-e2e-screenshot"
+            rel="noopener"
+          >
+            GitHub
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="container">
+          <div class="hero-top">
+            <div>
+              <p class="eyebrow">
+                <span class="eyebrow-dot" aria-hidden="true"></span>
+                <span>macOS &amp; Linux · MIT · Zero repo setup</span>
+              </p>
+              <h1 id="hero-title">Pull request screenshots, written and captured locally by AI.</h1>
+              <p class="hero-lead">
+                Pick a GitHub pull request. Your local <strong>Claude Code</strong> reads the diff,
+                writes <strong>Playwright E2E tests</strong> for every screen it changes, runs them
+                in an isolated git worktree, and posts the screenshots to the PR with
+                <strong>GitHub CLI</strong>.
+              </p>
+            </div>
+
+            <div class="hero-actions">
+              <div class="cta-row">
+                <a class="btn btn-primary" href="#install">Download v0.2.0</a>
+                <a
+                  class="btn"
+                  href="https://github.com/karamage/cc-auto-e2e-screenshot"
+                  rel="noopener"
+                >
+                  Source on GitHub
+                </a>
+              </div>
+              <p class="hero-meta">macOS 11+ (arm64 / x64) · Linux x86_64 (.deb / AppImage)</p>
+            </div>
+          </div>
+
+          <figure class="proof-frame">
+            <div class="proof-bar">
+              <div class="proof-bar-left">
+                <svg class="mark" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path d="M2 5.4V3.7A1.7 1.7 0 0 1 3.7 2h1.7" />
+                  <path d="M10.6 2h1.7A1.7 1.7 0 0 1 14 3.7v1.7" />
+                  <path d="M5.4 14H3.7A1.7 1.7 0 0 1 2 12.3v-1.7" />
+                  <path class="mark-check" d="m7.6 10.6 3 3L15 8.9" />
+                </svg>
+                <span class="proof-title">
+                  PR #142 · Show an error state when the cart fails to load — 8 screenshots captured
+                </span>
+              </div>
+              <div class="proof-controls">
+                <div class="seg" role="group" aria-label="Screenshot UI language">
+                  <button
+                    type="button"
+                    data-shot-lang="en"
+                    data-webp="./assets/screenshot.webp"
+                    data-png="./assets/screenshot.png"
+                    aria-pressed="true"
+                  >
+                    EN
+                  </button>
+                  <button
+                    type="button"
+                    data-shot-lang="ja"
+                    data-webp="./assets/screenshot.ja.webp"
+                    data-png="./assets/screenshot.ja.png"
+                    aria-pressed="false"
+                  >
+                    JA
+                  </button>
+                </div>
+                <button type="button" class="zoom-btn" data-zoom-open>Inspect full size</button>
+              </div>
+            </div>
+
+            <div class="proof-media" data-zoom-open role="button" tabindex="0" aria-label="Open full-size screenshot">
+              <picture>
+                <source data-hero-webp srcset="./assets/screenshot.webp" type="image/webp" />
+                <img
+                  data-hero-img
+                  src="./assets/screenshot.png"
+                  width="2800"
+                  height="1760"
+                  fetchpriority="high"
+                  decoding="async"
+                  alt="CC Auto E2E Screenshot desktop app showing a GitHub pull request with light and dark screenshots in the center and the Claude Code run log on the right"
+                />
+              </picture>
+            </div>
+
+            <figcaption class="proof-caption">
+              <span>
+                Neutral grayscale chrome keeps screenshot colors true. Non-photo blue highlights the
+                next action only.
+              </span>
+              <span class="proof-steps-strip">
+                <span>01 Create tests</span>
+                <span aria-hidden="true">→</span>
+                <span>02 Run &amp; capture</span>
+                <span aria-hidden="true">→</span>
+                <strong>03 Post to PR</strong>
+              </span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" id="how-it-works" aria-labelledby="how-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-index">01 / Workflow</span>
+            <h2 id="how-title">Three separate steps — or chain them when you are ready</h2>
+            <p>
+              Writing tests, executing them, and posting screenshots to GitHub are decoupled by
+              default. Read what the tests will do before running code, and inspect every screenshot
+              before posting anything to the PR.
+            </p>
+          </div>
+
+          <ol class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-key">
+                <span class="step-badge">
+                  <svg class="mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <path d="M2 5.4V3.7A1.7 1.7 0 0 1 3.7 2h1.7" />
+                    <path d="M10.6 2h1.7A1.7 1.7 0 0 1 14 3.7v1.7" />
+                    <path d="M5.4 14H3.7A1.7 1.7 0 0 1 2 12.3v-1.7" />
+                    <path d="M14 10.6v1.7a1.7 1.7 0 0 1-1.7 1.7h-1.7" />
+                  </svg>
+                  <span>01 / Create tests</span>
+                </span>
+                <span class="step-sub">Read-only on PR worktree</span>
+              </div>
+
+              <div class="ledger-body">
+                <h3>Claude reads the diff and writes Playwright specs for changed screens</h3>
+                <p>
+                  Each PR is fetched into a dedicated git worktree so your own branches and
+                  uncommitted files stay untouched. After generation, the app lists every screen
+                  with its steps, assertions, and mock data alongside the Playwright source code.
+                </p>
+                <ul class="detail-list">
+                  <li>
+                    <strong>Automatic app discovery</strong>
+                    On the first run, Claude inspects the repository to learn setup and start
+                    commands. Once saved or edited by you, Claude never overwrites your commands.
+                  </li>
+                  <li>
+                    <strong>External API mocking</strong>
+                    Requests to servers outside the app are mocked so screens render deterministically
+                    without live backend credentials.
+                  </li>
+                  <li>
+                    <strong>Second AI review pass</strong>
+                    An optional second Claude session reviews the generated tests for missing screens
+                    or broken mocks before you run them.
+                  </li>
+                  <li>
+                    <strong>Plain-language edits</strong>
+                    Ask for adjustments in the right panel (such as capturing an error state) or
+                    update tests after a new push.
+                  </li>
+                </ul>
+              </div>
+            </li>
+
+            <li class="ledger-row">
+              <div class="ledger-key">
+                <span class="step-badge">
+                  <svg class="mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <path d="M2 5.4V3.7A1.7 1.7 0 0 1 3.7 2h1.7" />
+                    <path d="M10.6 2h1.7A1.7 1.7 0 0 1 14 3.7v1.7" />
+                    <path d="M5.4 14H3.7A1.7 1.7 0 0 1 2 12.3v-1.7" />
+                    <path class="mark-check" d="m7.6 10.6 3 3L15 8.9" />
+                  </svg>
+                  <span>02 / Run &amp; capture</span>
+                </span>
+                <span class="step-sub">Local Playwright + Chromium</span>
+              </div>
+
+              <div class="ledger-body">
+                <h3>Start the app locally, run the tests, and inspect every variant</h3>
+                <p>
+                  Dependencies are installed in the worktree only when lockfiles change. The app
+                  boots, Playwright captures every screen and configured variant, and results appear
+                  in the center inspection pane.
+                </p>
+                <ul class="detail-list">
+                  <li>
+                    <strong>Fast keyboard inspection</strong>
+                    Click any screenshot to zoom, move across screens and variants with arrow keys,
+                    and press <kbd>C</kbd> to compare variants side by side.
+                  </li>
+                  <li>
+                    <strong>Queued multi-repo jobs</strong>
+                    Two jobs run in parallel across all registered repositories while the rest queue
+                    automatically, with filterable logs and completion notifications.
+                  </li>
+                </ul>
+
+                <div class="inline-note">
+                  <strong>When a job fails — Fix with AI (only on your click):</strong> A
+                  <em>Fix with AI</em> button appears next to failed jobs. Claude does nothing until
+                  you press it. It reads the log, determines whether the tests, app startup config,
+                  or the PR itself caused the failure, fixes tests or run settings once, and retries.
+                  If the PR itself appears buggy, it stops and explains why without modifying code.
+                </div>
+              </div>
+            </li>
+
+            <li class="ledger-row">
+              <div class="ledger-key">
+                <span class="step-badge">
+                  <svg class="mark" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <rect x="1.8" y="1.8" width="12.4" height="12.4" rx="3" fill="currentColor" stroke="none" />
+                    <path d="m4.8 8.3 2.3 2.3 4.2-4.8" stroke="var(--bg)" stroke-width="1.8" />
+                  </svg>
+                  <span>03 / Post to PR</span>
+                </span>
+                <span class="step-sub">Posted via your GitHub CLI</span>
+              </div>
+
+              <div class="ledger-body">
+                <h3>Attach screenshots cleanly without clobbering the PR description</h3>
+                <p>
+                  Screenshots are uploaded via <code>gh pr edit --attach</code> into the PR
+                  description or a comment. Posting again replaces only the marked screenshot block
+                  and leaves the rest of the PR body intact.
+                </p>
+                <ul class="detail-list">
+                  <li>
+                    <strong>Stale-capture guard</strong>
+                    Nothing is posted if tests still fail or if someone pushed new commits to the PR
+                    after capture.
+                  </li>
+                  <li>
+                    <strong>No-UI-change detection</strong>
+                    If a PR changes nothing visible in the UI, no tests are written. If the PR looks
+                    buggy, posting halts even in chained mode.
+                  </li>
+                </ul>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section section-alt" id="features" aria-labelledby="features-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-index">02 / Capabilities</span>
+            <h2 id="features-title">Works with any web app repository, with zero CI boilerplate</h2>
+            <p>
+              Built as a compact Tauri desktop shell backed by a bundled Hono server on txiki.js.
+              All data stays in <code>~/.config/cc-auto-e2e-screenshot/</code>.
+            </p>
+          </div>
+
+          <div class="spec-matrix">
+            <article class="spec-cell">
+              <p class="spec-label">Compatibility</p>
+              <h3>No repository setup required</h3>
+              <p>
+                Works with React, Next.js, Vue, Svelte, Rails, or any web app that runs locally. Add
+                as many repositories as you want via <code>owner/repo</code>, a GitHub URL, or a
+                local clone path for git-ignored files like <code>.env.local</code>.
+              </p>
+            </article>
+
+            <article class="spec-cell">
+              <p class="spec-label">Visual Matrix</p>
+              <h3>Multi-variant screenshots side by side</h3>
+              <p>
+                Configure per-repository variants to capture every changed screen under multiple
+                conditions — light and dark themes, two locales, or desktop and mobile viewports —
+                rendered side by side in the app and in the PR.
+              </p>
+            </article>
+
+            <article class="spec-cell">
+              <p class="spec-label">Model Control</p>
+              <h3>Choose your Claude model &amp; repo instructions</h3>
+              <p>
+                Pick Opus, Sonnet, Haiku, or Fable — or enter any custom Claude model ID. Store
+                per-repository notes (such as sign-in steps) and toggle the second AI test-review
+                session on or off.
+              </p>
+            </article>
+
+            <article class="spec-cell">
+              <p class="spec-label">Speed &amp; Footprint</p>
+              <h3>Small native bundle (~5.8 MB DMG)</h3>
+              <p>
+                A Tauri shell launches a single-file Hono sidecar on txiki.js instead of bundling
+                Electron. Filter PR lists by label, author, or draft status, and navigate the whole
+                app from the keyboard.
+              </p>
+            </article>
+          </div>
+
+          <div class="compare-box" aria-label="Interactive variant comparison preview">
+            <div class="compare-bar">
+              <span>Variant inspection preview — press <kbd>C</kbd> or use buttons to toggle</span>
+              <div class="seg" role="group" aria-label="Compare mode">
+                <button type="button" data-compare-mode="side" aria-pressed="true">
+                  Side by side
+                </button>
+                <button type="button" data-compare-mode="single" aria-pressed="false">
+                  Light only
+                </button>
+                <button type="button" data-compare-mode="single-dark" aria-pressed="false">
+                  Dark only
+                </button>
+              </div>
+            </div>
+            <div class="compare-grid" data-compare-grid data-mode="side">
+              <div class="compare-pane" data-variant="light">
+                <div class="compare-pane-head">
+                  <span>Cart fails to load · /cart</span>
+                  <span>variant: light</span>
+                </div>
+                <div class="mock-card">
+                  <div class="mock-card-title">We couldn't load your cart</div>
+                  <div class="mock-card-sub">Your items are safe. Check your connection and try again.</div>
+                  <span class="mock-btn">Try again</span>
+                </div>
+              </div>
+              <div class="compare-pane" data-variant="dark">
+                <div class="compare-pane-head">
+                  <span>Cart fails to load · /cart</span>
+                  <span>variant: dark</span>
+                </div>
+                <div class="mock-card">
+                  <div class="mock-card-title">We couldn't load your cart</div>
+                  <div class="mock-card-sub">Your items are safe. Check your connection and try again.</div>
+                  <span class="mock-btn">Try again</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="keys-row" aria-label="Keyboard shortcuts">
+            <span><kbd>⌘K</kbd> Find PR, repo, job, or action</span>
+            <span><kbd>⌘L</kbd> Write instructions to AI</span>
+            <span><kbd>⌘Enter</kbd> Send prompt</span>
+            <span><kbd>⌘B</kbd> Toggle sidebar</span>
+            <span><kbd>C</kbd> Compare variants side by side</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="security" aria-labelledby="security-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-index">03 / Security model</span>
+            <h2 id="security-title">What the app restricts — and what it does not</h2>
+            <p>
+              Read the full
+              <a href="https://github.com/karamage/cc-auto-e2e-screenshot/blob/main/SECURITY.md" rel="noopener" style="text-decoration: underline;">SECURITY.md</a>
+              before running untrusted pull requests.
+            </p>
+          </div>
+
+          <div class="boundary-grid">
+            <div class="boundary-card">
+              <span class="boundary-tag">Confined · Claude Code</span>
+              <h3>Claude runs with --restricted permissions</h3>
+              <ul>
+                <li>Reads only the PR worktree, its own test directory, and the job logs and screenshots.</li>
+                <li>Can write files only inside the dedicated Playwright test directory.</li>
+                <li>Cannot execute shell commands directly during test authoring or review.</li>
+                <li>PR body, diff, and logs are delimited before being passed to prompts.</li>
+              </ul>
+            </div>
+
+            <div class="boundary-card warn">
+              <span class="boundary-tag">Local execution · No sandbox</span>
+              <h3>Only run PRs from authors you trust or diffs you have read</h3>
+              <ul>
+                <li>The setup command, the target web app, and AI-written Playwright tests run with your user permissions without a sandbox.</li>
+                <li>Setup and start commands discovered on first run are saved in repository settings and reused for later PRs.</li>
+                <li>Read the generated tests and commands before pressing <strong>Run and capture</strong>.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-alt" id="install" aria-labelledby="install-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-index">04 / Install</span>
+            <h2 id="install-title">Download v0.2.0 and start in four steps</h2>
+            <p>
+              Playwright and Chromium are downloaded automatically into the app's data directory on
+              the first run.
+            </p>
+          </div>
+
+          <div class="download-grid">
+            <table class="download-table">
+              <thead>
+                <tr>
+                  <th>Platform</th>
+                  <th>Package</th>
+                  <th>Size</th>
+                  <th>Download</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>macOS (Apple Silicon)</td>
+                  <td><code>.dmg</code> (arm64)</td>
+                  <td class="mono">5.8 MB</td>
+                  <td>
+                    <a
+                      class="dl-link"
+                      href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/download/v0.2.0/CC-Auto-E2E-Screenshot_0.2.0_arm64.dmg"
+                    >
+                      Download DMG
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td>macOS (Intel)</td>
+                  <td><code>.dmg</code> (x64)</td>
+                  <td class="mono">6.2 MB</td>
+                  <td>
+                    <a
+                      class="dl-link"
+                      href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/download/v0.2.0/CC-Auto-E2E-Screenshot_0.2.0_x64.dmg"
+                    >
+                      Download DMG
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Linux (Debian / Ubuntu)</td>
+                  <td><code>.deb</code> (x86_64)</td>
+                  <td class="mono">5.4 MB</td>
+                  <td>
+                    <a
+                      class="dl-link"
+                      href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/download/v0.2.0/CC-Auto-E2E-Screenshot_0.2.0_x64.deb"
+                    >
+                      Download .deb
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td>Linux (Portable)</td>
+                  <td><code>.AppImage</code> (x86_64)</td>
+                  <td class="mono">83.6 MB</td>
+                  <td>
+                    <a
+                      class="dl-link"
+                      href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/download/v0.2.0/CC-Auto-E2E-Screenshot_0.2.0_x64.AppImage"
+                    >
+                      Download AppImage
+                    </a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <aside class="req-box">
+              <h3>Prerequisites on your machine</h3>
+              <ul class="req-list">
+                <li>macOS 11 or later, or x86_64 Linux</li>
+                <li>
+                  <a href="https://git-scm.com" rel="noopener">git</a> and
+                  <a href="https://nodejs.org" rel="noopener">Node.js</a> (including npm)
+                </li>
+                <li>
+                  <a href="https://cli.github.com" rel="noopener">GitHub CLI</a> signed in via
+                  <code>gh auth login</code> (with <code>gh pr edit --attach</code>)
+                </li>
+                <li>
+                  <a href="https://claude.com/claude-code" rel="noopener">Claude Code</a> signed in
+                  (with <code>--restricted</code> support)
+                </li>
+              </ul>
+              <p style="margin-top: 14px; font-size: 13.5px; color: var(--faint);">
+                Checksums and all release notes are on
+                <a
+                  href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest"
+                  rel="noopener"
+                  style="color: var(--accent-text); text-decoration: underline;"
+                >
+                  GitHub Releases
+                </a>.
+              </p>
+            </aside>
+          </div>
+
+          <ol class="quickstart-strip" aria-label="Quick start">
+            <li class="qs-step">
+              <div class="qs-num">STEP 01</div>
+              <h4>Add repository</h4>
+              <p>Enter <code>owner/repo</code>, a GitHub URL, or a local clone path.</p>
+            </li>
+            <li class="qs-step">
+              <div class="qs-num">STEP 02</div>
+              <h4>Create tests</h4>
+              <p>Pick a PR, add optional instructions, and let Claude draft the Playwright specs.</p>
+            </li>
+            <li class="qs-step">
+              <div class="qs-num">STEP 03</div>
+              <h4>Run &amp; capture</h4>
+              <p>Read the generated steps, then start the app locally and take screenshots.</p>
+            </li>
+            <li class="qs-step">
+              <div class="qs-num">STEP 04</div>
+              <h4>Post to PR</h4>
+              <p>Verify each screenshot and post them into the PR description or comment.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section" id="faq" aria-labelledby="faq-title">
+        <div class="container">
+          <div class="section-head">
+            <span class="section-index">05 / FAQ</span>
+            <h2 id="faq-title">Frequently asked questions</h2>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Does the target repository need Playwright or CI configuration?</summary>
+              <div class="faq-answer">
+                No. The repository needs no setup, no Playwright dependency, and no CI workflow.
+                Playwright and Chromium are installed into the app's own data directory
+                (<code>~/.config/cc-auto-e2e-screenshot/playwright/</code>) on the first run.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Does this send code to a third-party SaaS server? How is Claude billed?</summary>
+              <div class="faq-answer">
+                There is no external SaaS server. Everything runs on your machine using your own
+                Claude Code and GitHub CLI installations. Screenshots are posted from your GitHub
+                account, and Claude usage counts against your Claude plan or API key.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Will running a pull request modify my current git branch or working files?</summary>
+              <div class="faq-answer">
+                No. Each PR is checked out into an isolated git worktree managed exclusively by the
+                app, and removed once the PR closes. Your working tree and branches are never touched.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>What happens if a test fails or the pull request has a real bug?</summary>
+              <div class="faq-answer">
+                Nothing is posted if tests fail, if new commits are pushed after capture, or if
+                Claude detects a likely bug in the PR. Next to a failed job, a <strong>Fix with AI</strong>
+                button lets you trigger one targeted diagnosis-and-retry cycle on demand.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Can it capture light and dark themes or desktop and mobile viewports?</summary>
+              <div class="faq-answer">
+                Yes. Repository settings let you define viewport size and multiple variants — such
+                as light and dark mode, different locales, or desktop and mobile widths — which are
+                captured together and displayed side by side.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>Is Windows supported? Can I build from source?</summary>
+              <div class="faq-answer">
+                Prebuilt binaries are provided for macOS 11+ (Apple Silicon and Intel) and x86_64
+                Linux. The source code is MIT-licensed and can be built locally with Bun and Rust
+                from the GitHub repository.
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <a class="brand" href="./">
+            <svg class="mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M2 5.4V3.7A1.7 1.7 0 0 1 3.7 2h1.7" />
+              <path d="M10.6 2h1.7A1.7 1.7 0 0 1 14 3.7v1.7" />
+              <path d="M5.4 14H3.7A1.7 1.7 0 0 1 2 12.3v-1.7" />
+              <path class="mark-check" d="m7.6 10.6 3 3L15 8.9" />
+            </svg>
+            <span>CC Auto E2E Screenshot</span>
+          </a>
+          <p class="footer-note">
+            MIT License. Independent open-source project, not affiliated with or endorsed by
+            Anthropic.
+          </p>
+        </div>
+
+        <nav class="footer-links" aria-label="Footer navigation">
+          <a href="https://github.com/karamage/cc-auto-e2e-screenshot" rel="noopener">GitHub</a>
+          <a href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest" rel="noopener">Releases</a>
+          <a href="https://github.com/karamage/cc-auto-e2e-screenshot/blob/main/SECURITY.md" rel="noopener">Security</a>
+          <a href="./ja/" hreflang="ja" lang="ja">日本語</a>
+          <a href="./llms.txt">llms.txt</a>
+        </nav>
+      </div>
+    </footer>
+
+    <div class="lightbox" data-lightbox data-open="false" role="dialog" aria-modal="true" aria-label="Full-size app screenshot">
+      <div class="lightbox-inner">
+        <button type="button" class="lightbox-close" data-lightbox-close>Close (Esc)</button>
+        <img data-lightbox-img src="./assets/screenshot.png" alt="" />
+      </div>
+    </div>
+
+    <script src="./site.js" defer></script>
+  </body>
+</html>

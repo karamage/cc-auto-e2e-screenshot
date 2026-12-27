@@ -3,14 +3,18 @@
 
   <h1>CC Auto E2E Screenshot</h1>
 
-  <p>Pick a pull request. AI writes E2E tests for the screens it changes, runs them on your machine, and posts the screenshots to the PR.</p>
+  <p>Pick a pull request. AI writes Playwright E2E tests for the screens it changes, runs them on your machine, and posts the screenshots to the PR.</p>
 
-  <p><a href="README.ja.md">日本語の README はこちら</a></p>
+  <p>
+    <a href="https://karamage.github.io/cc-auto-e2e-screenshot/">Website</a> ·
+    <a href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest">Download</a> ·
+    <a href="README.ja.md">日本語の README</a>
+  </p>
 
   <img src="assets/screenshot.png" alt="A pull request in the app: the screenshots in light and dark in the center, and what the AI did on the right">
 </div>
 
-CC Auto E2E Screenshot is a desktop app for macOS and Linux. It uses the [Claude Code](https://claude.com/claude-code) and [GitHub CLI](https://cli.github.com) you already have on your machine. It works with any repository that contains a web app, and the repository itself needs no setup.
+CC Auto E2E Screenshot is an open-source desktop app for macOS and Linux that automates pull request visual verification with Playwright. It uses the [Claude Code](https://claude.com/claude-code) and [GitHub CLI](https://cli.github.com) you already have on your machine. It works with any repository that contains a web app, and the repository itself needs no setup.
 
 > [!WARNING]
 > Running a pull request executes its code on your computer with your user's permissions, without a sandbox. Only run pull requests whose authors you trust, or whose diff you have read. See [SECURITY.md](SECURITY.md).

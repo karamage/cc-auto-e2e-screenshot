@@ -3,14 +3,18 @@
 
   <h1>CC Auto E2E Screenshot</h1>
 
-  <p>PR を選ぶと、変わった画面の E2E テストを AI が書いて手元で実行し、撮ったスクリーンショットを PR に貼ります。</p>
+  <p>PR を選ぶと、変わった画面の Playwright E2E テストを AI が書いて手元で実行し、撮ったスクリーンショットを PR に貼ります。</p>
 
-  <p><a href="README.md">English README</a></p>
+  <p>
+    <a href="https://karamage.github.io/cc-auto-e2e-screenshot/ja/">公式サイト</a> ·
+    <a href="https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest">ダウンロード</a> ·
+    <a href="README.md">English README</a>
+  </p>
 
   <img src="assets/screenshot.ja.png" alt="アプリで PR を開いた画面。中央にライトとダークのスクリーンショット、右に AI がしたことが並ぶ">
 </div>
 
-CC Auto E2E Screenshot は、macOS と Linux で動くデスクトップアプリです。手元の [Claude Code](https://claude.com/claude-code) と [GitHub CLI](https://cli.github.com) を使います。Web アプリのリポジトリなら種類を問わず使え、リポジトリ側の準備は要りません。
+CC Auto E2E Screenshot は、macOS と Linux で動くオープンソースのデスクトップアプリです。手元の [Claude Code](https://claude.com/claude-code) と [GitHub CLI](https://cli.github.com) を使って、PR で変更された画面の Playwright E2E テスト作成からスクリーンショット添付までを自動化します。Web アプリのリポジトリなら種類を問わず使え、リポジトリ側の準備は要りません。
 
 > [!WARNING]
 > PR を実行すると、その PR のコードが、あなたの PC であなたのユーザーの権限で動きます。サンドボックスはありません。作成者を信頼できる PR か、差分を読んで確かめた PR だけを実行してください。詳しくは [SECURITY.md](SECURITY.md) にあります。

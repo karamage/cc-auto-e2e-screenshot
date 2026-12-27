@@ -1,0 +1,40 @@
+# CC Auto E2E Screenshot
+
+> Desktop app for macOS and Linux that uses local Claude Code and GitHub CLI to write Playwright E2E tests for changed screens in a GitHub pull request, run them locally in an isolated git worktree, and post the screenshots to the PR.
+
+## Overview
+
+- **Website (English):** https://karamage.github.io/cc-auto-e2e-screenshot/
+- **Website (Japanese):** https://karamage.github.io/cc-auto-e2e-screenshot/ja/
+- **Repository:** https://github.com/karamage/cc-auto-e2e-screenshot
+- **Latest Release:** https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest
+- **License:** MIT
+- **Platforms:** macOS 11+ (arm64, x64) and x86_64 Linux (.deb, AppImage)
+- **Architecture:** Tauri desktop shell with a bundled Hono server running on txiki.js
+
+## Core Workflow
+
+1. **Create tests:** Fetches the pull request into a dedicated git worktree (`~/.config/cc-auto-e2e-screenshot/worktrees/`), discovers setup and start commands on first run, writes Playwright E2E tests for changed UI screens with external API mocks, and optionally runs a second Claude session to review for missing screens or mocks.
+2. **Run and capture:** Installs dependencies only when needed, starts the web app locally, executes Playwright tests, and captures screenshots across configured variants (such as light and dark mode, multiple locales, or desktop and mobile viewports).
+3. **Post to PR:** Uploads screenshots to the PR description or a comment using `gh pr edit --attach`, replacing only the marked screenshot section on subsequent posts. Halts if tests fail, if new commits are pushed after capture, or if a likely bug is detected in the PR.
+4. **Fix with AI (on demand):** When a job fails, a Fix with AI button lets the user trigger one log-based diagnosis and retry cycle.
+
+## Prerequisites
+
+- macOS 11 or later, or x86_64 Linux
+- git and Node.js (including npm)
+- GitHub CLI (`gh auth login`, with `gh pr edit --attach` support)
+- Claude Code (signed in, with `--restricted` support)
+- No Playwright installation or CI configuration is needed in target repositories.
+
+## Security Boundary
+
+- Claude Code runs with `--restricted`: it can read only the PR worktree, its test directory, and job logs/screenshots, write only to the test directory, and cannot run shell commands.
+- Running a PR executes the setup command, target web app, and generated Playwright tests with the local user's permissions and without a sandbox. Only run trusted PRs or PRs whose diff has been reviewed.
+- Independent project, not affiliated with or endorsed by Anthropic.
+
+## Documentation
+
+- [English README](https://github.com/karamage/cc-auto-e2e-screenshot/blob/main/README.md)
+- [Japanese README](https://github.com/karamage/cc-auto-e2e-screenshot/blob/main/README.ja.md)
+- [Security Policy](https://github.com/karamage/cc-auto-e2e-screenshot/blob/main/SECURITY.md)
