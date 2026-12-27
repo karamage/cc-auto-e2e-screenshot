@@ -274,8 +274,21 @@ textarea {
   text-decoration: underline;
 }
 
-.pulls input {
+.pull-filter {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   margin-bottom: 8px;
+}
+.pull-filter input[type="search"],
+.pull-filter .check {
+  grid-column: 1 / -1;
+}
+.pull-label {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow-wrap: anywhere;
 }
 .pull-list li + li {
   border-top: 1px solid var(--line);

@@ -87,6 +87,7 @@ export interface PullRequest {
   number: number;
   title: string;
   author: string;
+  labels: string[];
   url: string;
   headRef: string;
   baseRef: string;

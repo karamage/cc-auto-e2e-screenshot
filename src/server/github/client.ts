@@ -4,7 +4,7 @@ import type { CommandRunner } from "../exec.ts";
 import { arr, obj, str } from "../validate.ts";
 
 const LIST_FIELDS =
-  "number,title,author,url,headRefName,baseRefName,headRefOid,isDraft,isCrossRepository,updatedAt,additions,deletions,changedFiles";
+  "number,title,author,labels,url,headRefName,baseRefName,headRefOid,isDraft,isCrossRepository,updatedAt,additions,deletions,changedFiles";
 
 /** 1 回で取る PR の上限。これより少なければ、開いている PR を全部取れている */
 export const PULL_LIMIT = 100;
@@ -17,10 +17,12 @@ export interface PullView extends PullRequest {
 function parsePull(value: unknown): PullRequest {
   const o = obj(value, "pull request");
   const author = o.author as { login?: unknown } | null;
+  const labels = arr(o.labels ?? [], "labels");
   return {
     number: Number(o.number),
     title: str(o.title, "title"),
     author: typeof author?.login === "string" ? author.login : "",
+    labels: labels.map((label) => str(obj(label, "label").name, "label.name")),
     url: str(o.url, "url"),
     headRef: str(o.headRefName, "headRefName"),
     baseRef: str(o.baseRefName, "baseRefName"),

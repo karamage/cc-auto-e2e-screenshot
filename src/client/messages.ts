@@ -35,6 +35,11 @@ const ja = {
   pulls: {
     title: "開いている PR",
     filter: "番号、タイトル、作成者で絞り込む",
+    label: "ラベル",
+    anyLabel: "すべてのラベル",
+    author: "作成者",
+    anyAuthor: "すべての作成者",
+    hideDrafts: "下書きを除く",
     empty: "開いている PR はありません。",
     noMatch: "条件に合う PR はありません。",
     refresh: "更新",
@@ -272,6 +277,11 @@ const en: Messages = {
   pulls: {
     title: "Open pull requests",
     filter: "Filter by number, title or author",
+    label: "Label",
+    anyLabel: "All labels",
+    author: "Author",
+    anyAuthor: "All authors",
+    hideDrafts: "Hide drafts",
     empty: "There are no open pull requests.",
     noMatch: "No pull requests match.",
     refresh: "Refresh",

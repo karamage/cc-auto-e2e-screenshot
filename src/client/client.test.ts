@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { LaunchConfig, PullRequest } from "../shared/types.ts";
-import { matches } from "./components/PullList.tsx";
+import { choices, matches, NO_FILTER, type PullFilter } from "./components/PullList.tsx";
 import { formatElapsed, formatEnv, parseEnv, splitLines } from "./format.ts";
 import { launchPatch } from "./pages/SettingsPage.tsx";
 import { parseRoute } from "./route.ts";
@@ -33,12 +33,35 @@ test("環境変数の欄は、値に = があっても往復できる", () => {
   expect(splitLines(" a \n\nb")).toEqual(["a", "b"]);
 });
 
+function shows(filter: Partial<PullFilter>, patch: Partial<PullRequest> = {}): boolean {
+  const pull = {
+    ...{ number: 12, title: "Fix header", author: "alex", labels: ["ui", "bug"], isDraft: false },
+    ...patch,
+  } as PullRequest;
+  return matches(pull, { ...NO_FILTER, ...filter });
+}
+
 test("PR は番号、タイトル、作成者で絞り込める", () => {
-  const pull = { number: 12, title: "Fix header", author: "alex" } as PullRequest;
-  expect(matches(pull, "")).toBe(true);
-  expect(matches(pull, "header ALEX")).toBe(true);
-  expect(matches(pull, "#12")).toBe(true);
-  expect(matches(pull, "footer")).toBe(false);
+  expect(shows({})).toBe(true);
+  expect(shows({ query: "header ALEX" })).toBe(true);
+  expect(shows({ query: "#12" })).toBe(true);
+  expect(shows({ query: "footer" })).toBe(false);
+});
+
+test("PR はラベル、作成者、下書きかどうかで絞り込める", () => {
+  expect(shows({ label: "ui", author: "alex" })).toBe(true);
+  expect(shows({ label: "u" })).toBe(false);
+  expect(shows({ author: "al" })).toBe(false);
+  // 条件はすべて満たす必要がある
+  expect(shows({ label: "ui", author: "sam" })).toBe(false);
+  expect(shows({ hideDrafts: true })).toBe(true);
+  expect(shows({ hideDrafts: true }, { isDraft: true })).toBe(false);
+  expect(shows({}, { isDraft: true })).toBe(true);
+});
+
+test("絞り込みの選択肢は重複を除いて並べ、選んだ値を残す", () => {
+  expect(choices(["ui", "bug", "ui", ""], "")).toEqual(["bug", "ui"]);
+  expect(choices(["ui"], "gone")).toEqual(["gone", "ui"]);
 });
 
 const launch: LaunchConfig = {

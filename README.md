@@ -66,7 +66,7 @@ Playwright and Chromium are installed into the app's data directory on the first
 ## Use
 
 1. Press **Add repository** and enter `owner/repo`, a GitHub URL, or the path of a local clone. You can add as many as you like. Use a path if the app needs git-ignored files such as `.env.local` from your clone.
-2. Choose a pull request and press **Create tests**. You can add instructions, such as "also capture the error state".
+2. Choose a pull request (you can filter the list by label or author, and hide drafts) and press **Create tests**. You can add instructions, such as "also capture the error state".
 3. Read what the tests do, then press **Run and capture**.
 4. Check the screenshots, then press **Post to PR**.
 
