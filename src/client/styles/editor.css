@@ -1,0 +1,412 @@
+/* PR とジョブの画面。左に中身、右にエージェント */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0 var(--agent-width);
+  height: 100%;
+}
+.workspace[data-page="job"] {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.editor > .notice {
+  margin: 0 20px 12px;
+}
+.editor-head {
+  display: grid;
+  gap: 6px;
+  padding: 16px 20px 14px;
+}
+.editor-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 27px;
+}
+.editor-title h1 {
+  flex: 1 1 260px;
+}
+.toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -2px;
+}
+.external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.external .icon {
+  color: var(--faint);
+}
+.editor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  font-size: 12px;
+  color: var(--soft);
+}
+.branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.branch code {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+.diffstat ins {
+  color: var(--good);
+  text-decoration: none;
+}
+.diffstat del {
+  color: var(--bad);
+  text-decoration: none;
+}
+
+/* 作る、撮る、貼る。左から右へ進む */
+.stages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 20px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+.stages li {
+  position: relative;
+}
+/* 段の境目を、次へ向かう矢じりの形にする */
+.stages li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  background: var(--line-strong);
+  clip-path: polygon(0 0, 1.3px 0, 100% 50%, 1.3px 100%, 0 100%, calc(100% - 1.5px) 50%);
+}
+.stages button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 0 11px;
+  width: 100%;
+  height: 52px;
+  padding: 0 12px 0 22px;
+  align-content: center;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  border: 0;
+  background: transparent;
+}
+.stages li:first-child button {
+  padding-left: 14px;
+}
+.stages button:hover {
+  background: transparent;
+}
+.stages button:hover .stage-title {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.stages .glyph {
+  grid-row: span 2;
+  align-self: center;
+}
+.stage-title {
+  font-weight: 600;
+}
+.stage-detail {
+  font-size: 12px;
+  color: var(--soft);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs [role="tablist"] {
+  display: flex;
+  gap: 20px;
+}
+.tabs [role="tab"] {
+  gap: 6px;
+  height: 38px;
+  padding: 0;
+  font-weight: 400;
+  color: var(--soft);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.tabs [role="tab"]:hover {
+  color: var(--text);
+  background: transparent;
+}
+.tabs [role="tab"] span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+.tabs [aria-selected="true"] {
+  font-weight: 600;
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+.editor-body {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+  padding: 18px 20px 32px;
+  overflow-y: auto;
+}
+.editor-body[data-tab="code"] {
+  align-content: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  align-self: center;
+  gap: 14px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 56px 24px;
+  text-align: center;
+  color: var(--soft);
+}
+.empty .mark {
+  color: var(--faint);
+}
+
+/* 場面の一覧 */
+.scenes {
+  display: grid;
+}
+.scenes > li {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 20px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.scene-thumb {
+  display: grid;
+  place-items: center;
+  height: 105px;
+  overflow: hidden;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sunken);
+}
+.scene-thumb img {
+  width: 100%;
+  height: 105px;
+  object-fit: cover;
+  object-position: top;
+}
+/* まだ撮っていなければ、画像の場所を空けずに番号だけを出す */
+.scenes:not([data-thumbnails]) > li {
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 14px;
+}
+.scenes:not([data-thumbnails]) .scene-thumb {
+  height: 24px;
+  font-size: 12px;
+}
+.scene-body {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+.scene-body header,
+.sheet header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.scene-body header code,
+.sheet header code {
+  color: var(--faint);
+}
+.scene-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px 24px;
+}
+.scene-columns section {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.scene-steps {
+  padding-left: 1.5em;
+  list-style: decimal;
+}
+.scene-steps li::marker,
+.scene-checks li::marker {
+  color: var(--faint);
+}
+.scene-checks {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+.scene-data {
+  font-size: 12px;
+  color: var(--soft);
+}
+.scene-data span {
+  color: var(--faint);
+}
+.prose {
+  max-width: 72ch;
+  white-space: pre-wrap;
+}
+.prose h3 {
+  margin-bottom: 4px;
+}
+
+/* コード */
+.code-view {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+}
+.code-files {
+  padding: 8px 6px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.code-files button {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 8px;
+  font-weight: 400;
+  color: var(--soft);
+  border: 0;
+  background: transparent;
+}
+.code-files button .clip {
+  flex: 1;
+  line-height: 1.5;
+  text-align: left;
+}
+.code-files button:hover {
+  background: var(--hover);
+}
+.code-files button[aria-current] {
+  color: var(--text);
+  background: var(--active);
+}
+.code {
+  padding: 12px 0 32px;
+  overflow: auto;
+  counter-reset: line;
+}
+.code:focus-visible {
+  outline-offset: -2px;
+}
+.code li {
+  counter-increment: line;
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  padding-right: 20px;
+  font: 12px/1.65 var(--mono);
+}
+.code li:hover {
+  background: var(--hover);
+}
+.code li::before {
+  content: counter(line);
+  position: sticky;
+  left: 0;
+  flex: none;
+  width: 52px;
+  padding-right: 18px;
+  text-align: right;
+  color: var(--faint);
+  background: var(--bg);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.code code {
+  min-height: 1.65em;
+  white-space: pre;
+}
+[data-token="comment"] {
+  color: var(--token-comment);
+}
+[data-token="string"] {
+  color: var(--token-string);
+}
+[data-token="number"] {
+  color: var(--token-number);
+}
+[data-token="keyword"] {
+  color: var(--token-keyword);
+}
+[data-token="type"] {
+  color: var(--token-type);
+}
+[data-token="call"] {
+  color: var(--token-call);
+  font-weight: 500;
+}
+
+/* 狭いウィンドウでは、サイドバーを引き出しにして（App.tsx）、エージェントを横に置いたままにする */
+@media (max-width: 1120px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr) 0 min(var(--agent-width), 40vw);
+  }
+  .workspace[data-page="job"] {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
+}
+@media (max-width: 760px) {
+  .workspace,
+  .workspace[data-page="job"] {
+    grid-template: minmax(0, 1fr) 50% / minmax(0, 1fr);
+  }
+  .workspace > .agent {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .stages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stages li + li::before {
+    display: none;
+  }
+  .stages button {
+    padding-left: 14px;
+  }
+  .scenes > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

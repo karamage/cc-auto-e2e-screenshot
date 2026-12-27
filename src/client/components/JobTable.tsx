@@ -22,10 +22,10 @@ export function JobTable({
       <table>
         <thead>
           <tr>
-            <th>{text.started}</th>
+            <th>{text.status}</th>
             <th>{text.kind}</th>
             {showPull && <th>{text.pull}</th>}
-            <th>{text.status}</th>
+            <th>{text.started}</th>
             <th className="num">{text.elapsed}</th>
             <th className="num">{text.cost}</th>
           </tr>
@@ -33,27 +33,27 @@ export function JobTable({
         <tbody>
           {runs.map((run) => (
             <tr key={run.id}>
-              <td className="nowrap">{formatWhen(run.createdAt, getLang())}</td>
+              <td className="job-status">
+                <StatusMark run={run} />
+                {run.message !== null && <span className="job-message">{run.message}</span>}
+                {canFix(run) && <FixButton run={run} onFix={onFix} />}
+              </td>
               <td className="nowrap">
                 <a href={jobHref(run.id)}>{jobTitle(run)}</a>
               </td>
               {showPull && (
-                <td>
-                  <a href={`#/${run.repo}/${run.prNumber}`}>
-                    {run.repo}#{run.prNumber}
-                  </a>{" "}
-                  {run.prTitle}
+                <td className="job-pull">
+                  <a href={`#/${run.repo}/${run.prNumber}`}>{run.prTitle}</a>
+                  <span className="faint">
+                    {run.repo} #{run.prNumber}
+                  </span>
                 </td>
               )}
-              <td>
-                <StatusMark run={run} />
-                {canFix(run) && <FixButton run={run} onFix={onFix} />}
-                {run.message !== null && <span className="job-message">{run.message}</span>}
-              </td>
+              <td className="nowrap muted">{formatWhen(run.createdAt, getLang())}</td>
               <td className="num">
                 <Elapsed from={run.startedAt ?? run.createdAt} to={run.finishedAt} />
               </td>
-              <td className="num mono">${run.costUsd.toFixed(2)}</td>
+              <td className="num tabular">${run.costUsd.toFixed(2)}</td>
             </tr>
           ))}
         </tbody>

@@ -11,6 +11,7 @@ import {
   type RunSummary,
   type StartRunInput,
 } from "../shared/types.ts";
+import type { UiPrefs } from "../shared/ui.ts";
 import { apiToken } from "./desktop.ts";
 import { getLang, t } from "./i18n.ts";
 
@@ -77,5 +78,7 @@ export const api = {
     (await request("GET", `/api/runs/${id}/screenshots/${file}`)).blob(),
   lang: () => json<{ lang: string | null }>("GET", "/api/lang"),
   saveLang: (lang: Lang) => request("PUT", "/api/lang", { lang }),
+  ui: () => json<unknown>("GET", "/api/ui"),
+  saveUi: (prefs: UiPrefs) => request("PUT", "/api/ui", prefs),
   postJson: (path: string, body: unknown) => request("POST", path, body),
 };

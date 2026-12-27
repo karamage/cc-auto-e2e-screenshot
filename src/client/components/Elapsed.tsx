@@ -10,5 +10,5 @@ export function Elapsed({ from, to }: { from: string; to: string | null }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [active]);
-  return <span className="mono">{formatElapsed(from, to, now)}</span>;
+  return <span className="tabular">{formatElapsed(from, to, now)}</span>;
 }

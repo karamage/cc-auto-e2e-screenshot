@@ -12,6 +12,7 @@ import {
   type RunLogResponse,
   type StartRunInput,
 } from "../shared/types.ts";
+import { parseUiPrefs, type UiPrefs } from "../shared/ui.ts";
 import { readSuite } from "./e2e/files.ts";
 import type { Playwright } from "./e2e/playwright.ts";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "./errors.ts";
@@ -37,6 +38,8 @@ export interface AppDeps {
   system: SystemActions;
   /** 画面で選んだ言語。選んでいなければ null */
   lang: { load(): Promise<string | null>; save(lang: Lang): Promise<void> };
+  /** テーマや枠の幅など、画面の見た目の好み */
+  ui: { load(): Promise<UiPrefs>; save(prefs: UiPrefs): Promise<void> };
   clientDir: string;
   staticFiles: StaticFiles;
   /**
@@ -238,6 +241,13 @@ export function createApp(deps: AppDeps): Hono {
     if (!isLang(lang))
       throw new ValidationError({ ja: "言語が正しくありません", en: "Invalid language" });
     await deps.lang.save(lang);
+    return c.body(null, 204);
+  });
+
+  app.get("/api/ui", async (c) => c.json(await deps.ui.load()));
+
+  app.put("/api/ui", async (c) => {
+    await deps.ui.save(parseUiPrefs(await jsonBody(c)));
     return c.body(null, 204);
   });
 

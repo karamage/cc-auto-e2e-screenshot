@@ -6,6 +6,8 @@
   <p>Pick a pull request. AI writes E2E tests for the screens it changes, runs them on your machine, and posts the screenshots to the PR.</p>
 
   <p><a href="README.ja.md">日本語の README はこちら</a></p>
+
+  <img src="assets/screenshot.png" alt="A pull request in the app: the screenshots in light and dark in the center, and what the AI did on the right">
 </div>
 
 CC Auto E2E Screenshot is a desktop app for macOS and Linux. It uses the [Claude Code](https://claude.com/claude-code) and [GitHub CLI](https://cli.github.com) you already have on your machine. It works with any repository that contains a web app, and the repository itself needs no setup.
@@ -18,7 +20,7 @@ CC Auto E2E Screenshot is a desktop app for macOS and Linux. It uses the [Claude
 
 ## How it works
 
-Writing the tests, running them, and posting to the PR are separate steps, so you can read what the tests do before anything runs and check the screenshots before anything is posted. Checkboxes let you chain the steps.
+Writing the tests, running them, and posting to the PR are separate steps, so you can read what the tests do before anything runs and check the screenshots before anything is posted. You can also chain the steps.
 
 **Create tests**
 
@@ -27,14 +29,14 @@ Writing the tests, running them, and posting to the PR are separate steps, so yo
 3. **Write the tests.** Claude reads the diff, decides which screens a reviewer needs to see, and writes Playwright tests for them. API calls to servers outside the app are mocked.
 4. **Review the tests.** A second Claude session looks for missing screens and wrong mocks. You can turn this off.
 
-The PR page then lists every screen with the steps, the checks, and the data it uses. The code is one click away. Ask for changes in your own words, or update the tests after a new push.
+The PR page then lists every screen with the steps, the checks, and the data it uses. The code is in the next tab. Ask for changes in your own words in the panel on the right, or update the tests after a new push.
 
 **Run**
 
 1. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
 2. **Run and capture.** The app is started, and the tests take the screenshots.
 
-The PR page then shows the screenshots.
+The PR page then shows the screenshots. Click one to enlarge it, move between screens and variants with the arrow keys, and press C to see the variants side by side.
 
 **When something fails**
 
@@ -74,6 +76,17 @@ Playwright and Chromium are installed into the app's data directory on the first
 
 While a job is in progress you can see its current step, what it is doing right now, and the state of each test. **Jobs** in the top bar lists the jobs of all repositories. Open one to read its log, filtered by progress, AI messages, AI actions, or command output. You can stop a job, run it again, or delete its record. Two jobs run at a time, and the rest wait in line. You get a notification when a job finishes.
 
+### Keyboard and appearance
+
+| Key | What it does |
+| --- | --- |
+| ⌘K | Find a pull request, repository, job or action |
+| ⌘L | Write to the AI, on a pull request |
+| ⌘Enter | Send what you wrote |
+| ⌘B | Show or hide the sidebar |
+
+On Linux, use Ctrl instead of ⌘. Choose the theme (light, dark, or match system) and the language at the bottom right.
+
 ### Repository settings
 
 | Setting | What it does |
@@ -92,6 +105,7 @@ Everything is in `~/.config/cc-auto-e2e-screenshot/`. Set `CC_AUTO_E2E_HOME` to 
 
 | Path | Contents |
 | --- | --- |
+| `ui.json` | Theme and panel sizes |
 | `repos.json` | Repositories and their settings, including the environment variables you enter |
 | `repos/` | Clones made by the app |
 | `worktrees/` | One worktree per PR, removed after the PR is closed |

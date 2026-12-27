@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import {
   fullName,
   type LaunchConfig,
@@ -11,6 +11,7 @@ import {
 import { api } from "../api.ts";
 import { ConfirmButton } from "../components/ConfirmButton.tsx";
 import { ErrorBox } from "../components/ErrorBox.tsx";
+import { Icon } from "../components/Icon.tsx";
 import { formatEnv, parseEnv, splitLines } from "../format.ts";
 import { useAction } from "../hooks.ts";
 import { t } from "../i18n.ts";
@@ -68,8 +69,8 @@ function Field({ label, help, children }: { label: string; help?: string; childr
   return (
     <label className="field">
       <span>{label}</span>
-      {children}
       {help !== undefined && <small>{help}</small>}
+      {children}
     </label>
   );
 }
@@ -186,7 +187,7 @@ export function SettingsPage({
 
   return (
     <form
-      className="page narrow"
+      className="page settings"
       onSubmit={(e) => {
         e.preventDefault();
         setSaved(false);
@@ -201,29 +202,29 @@ export function SettingsPage({
 
       <fieldset>
         <legend>{text.launch}</legend>
-        <p className="muted">
-          {settings.launch === null
-            ? text.launchNone
-            : settings.launchSource === "manual"
-              ? text.launchManual
-              : text.launchAuto}
-        </p>
-        <Field label={text.setup} help={text.setupHelp}>
-          <input
-            className="mono"
-            value={launch.setup}
-            onChange={(e) => editLaunch({ setup: e.target.value })}
-          />
-        </Field>
-        <Field label={text.command} help={text.commandHelp}>
-          <input
-            className="mono"
-            value={launch.command}
-            onChange={(e) => editLaunch({ command: e.target.value })}
-          />
-        </Field>
-        <div className="row">
-          <div className="field grow">
+        <div className="card">
+          <p className="muted">
+            {settings.launch === null
+              ? text.launchNone
+              : settings.launchSource === "manual"
+                ? text.launchManual
+                : text.launchAuto}
+          </p>
+          <Field label={text.setup} help={text.setupHelp}>
+            <input
+              className="mono"
+              value={launch.setup}
+              onChange={(e) => editLaunch({ setup: e.target.value })}
+            />
+          </Field>
+          <Field label={text.command} help={text.commandHelp}>
+            <input
+              className="mono"
+              value={launch.command}
+              onChange={(e) => editLaunch({ command: e.target.value })}
+            />
+          </Field>
+          <div className="field">
             <span id="url-label">{text.url}</span>
             <div className="url-fields" role="group" aria-labelledby="url-label">
               <select
@@ -257,150 +258,172 @@ export function SettingsPage({
               onChange={(e) => editLaunch({ port: e.target.value })}
             />
           </Field>
+          <Field label={text.env} help={text.envHelp}>
+            <textarea
+              className="mono"
+              rows={3}
+              value={launch.env}
+              onChange={(e) => editLaunch({ env: e.target.value })}
+            />
+          </Field>
+          <Field label={text.copyFiles} help={text.copyHelp}>
+            <textarea
+              className="mono"
+              rows={2}
+              value={launch.copyFiles}
+              onChange={(e) => editLaunch({ copyFiles: e.target.value })}
+            />
+          </Field>
+          {settings.launch !== null && (
+            <div>
+              <button
+                type="button"
+                onClick={() => void save.run(() => store({ launch: null, launchSource: "auto" }))}
+              >
+                <Icon name="refresh" size={14} />
+                {text.detect}
+              </button>
+            </div>
+          )}
         </div>
-        <Field label={text.env} help={text.envHelp}>
-          <textarea
-            className="mono"
-            rows={3}
-            value={launch.env}
-            onChange={(e) => editLaunch({ env: e.target.value })}
-          />
-        </Field>
-        <Field label={text.copyFiles} help={text.copyHelp}>
-          <textarea
-            className="mono"
-            rows={2}
-            value={launch.copyFiles}
-            onChange={(e) => editLaunch({ copyFiles: e.target.value })}
-          />
-        </Field>
-        {settings.launch !== null && (
-          <button
-            type="button"
-            onClick={() => void save.run(() => store({ launch: null, launchSource: "auto" }))}
-          >
-            {text.detect}
-          </button>
-        )}
       </fieldset>
 
       <fieldset>
         <legend>{text.capture}</legend>
-        <div className="row">
-          <Field label={`${text.viewport} (${text.width})`}>
-            <input
-              className="mono number"
-              type="number"
-              min={200}
-              max={5000}
-              value={rest.viewport.width}
-              onChange={(e) =>
-                edit({ viewport: { ...rest.viewport, width: Number(e.target.value) } })
-              }
-            />
-          </Field>
-          <Field label={`${text.viewport} (${text.height})`}>
-            <input
-              className="mono number"
-              type="number"
-              min={200}
-              max={5000}
-              value={rest.viewport.height}
-              onChange={(e) =>
-                edit({ viewport: { ...rest.viewport, height: Number(e.target.value) } })
-              }
-            />
-          </Field>
-        </div>
-        <h3>{text.variants}</h3>
-        <p className="muted">{text.variantsHelp}</p>
-        {variants.map(({ key, variant }) => (
-          <div key={key} className="row variant">
-            <Field label={text.variantId}>
-              <input
-                className="mono"
-                value={variant.id}
-                onChange={(e) => editVariant(key, { id: e.target.value })}
-              />
-            </Field>
-            <Field label={text.variantLabel}>
-              <input
-                value={variant.label}
-                onChange={(e) => editVariant(key, { label: e.target.value })}
-              />
-            </Field>
-            <Field label={text.variantHow}>
-              <input
-                value={variant.how}
-                onChange={(e) => editVariant(key, { how: e.target.value })}
-              />
-            </Field>
+        <div className="card">
+          <div className="field">
+            <span id="viewport-label">{text.viewport}</span>
+            <div className="size-fields" role="group" aria-labelledby="viewport-label">
+              {(["width", "height"] as const).map((side) => (
+                <Fragment key={side}>
+                  {side === "height" && <span aria-hidden="true">×</span>}
+                  <input
+                    className="mono number"
+                    type="number"
+                    min={200}
+                    max={5000}
+                    aria-label={text[side]}
+                    title={text[side]}
+                    value={rest.viewport[side]}
+                    onChange={(e) =>
+                      edit({ viewport: { ...rest.viewport, [side]: Number(e.target.value) } })
+                    }
+                  />
+                </Fragment>
+              ))}
+            </div>
+          </div>
+          <div className="variants">
+            <div>
+              <h3>{text.variants}</h3>
+              <small className="muted">{text.variantsHelp}</small>
+            </div>
+            {variants.map(({ key, variant }) => (
+              <div key={key} className="variant">
+                <label>
+                  {text.variantId}
+                  <input
+                    className="mono"
+                    value={variant.id}
+                    onChange={(e) => editVariant(key, { id: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {text.variantLabel}
+                  <input
+                    value={variant.label}
+                    onChange={(e) => editVariant(key, { label: e.target.value })}
+                  />
+                </label>
+                <label>
+                  {text.variantHow}
+                  <input
+                    value={variant.how}
+                    onChange={(e) => editVariant(key, { how: e.target.value })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={`${text.removeVariant}: ${variant.label || variant.id}`}
+                  title={text.removeVariant}
+                  onClick={() => {
+                    setSaved(false);
+                    setVariants(variants.filter((v) => v.key !== key));
+                  }}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
+            ))}
             <button
               type="button"
-              onClick={() => {
-                setSaved(false);
-                setVariants(variants.filter((v) => v.key !== key));
-              }}
+              onClick={() =>
+                setVariants([
+                  ...variants,
+                  { key: crypto.randomUUID(), variant: { id: "", label: "", how: "" } },
+                ])
+              }
             >
-              {text.removeVariant}
+              <Icon name="plus" size={14} />
+              {text.addVariant}
             </button>
           </div>
-        ))}
-        <button
-          type="button"
-          onClick={() =>
-            setVariants([
-              ...variants,
-              { key: crypto.randomUUID(), variant: { id: "", label: "", how: "" } },
-            ])
-          }
-        >
-          {text.addVariant}
-        </button>
+        </div>
       </fieldset>
 
       <fieldset>
         <legend>{text.ai}</legend>
-        <Field label={text.instructions} help={text.instructionsHelp}>
-          <textarea
-            rows={5}
-            value={rest.instructions}
-            onChange={(e) => edit({ instructions: e.target.value })}
-          />
-        </Field>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={rest.reviewTests}
-            onChange={(e) => edit({ reviewTests: e.target.checked })}
-          />
-          {text.reviewTests}
-        </label>
-        <ModelFields model={rest.model} onChange={(model) => edit({ model })} />
+        <div className="card">
+          <Field label={text.instructions} help={text.instructionsHelp}>
+            <textarea
+              rows={5}
+              value={rest.instructions}
+              onChange={(e) => edit({ instructions: e.target.value })}
+            />
+          </Field>
+          <Field label={text.reviewTests}>
+            <span className="switch">
+              <input
+                type="checkbox"
+                checked={rest.reviewTests}
+                onChange={(e) => edit({ reviewTests: e.target.checked })}
+              />
+            </span>
+          </Field>
+          <ModelFields model={rest.model} onChange={(model) => edit({ model })} />
+        </div>
       </fieldset>
 
       <fieldset>
         <legend>{text.posting}</legend>
-        <Field label={text.postTo}>
-          <select
-            value={rest.postTo}
-            onChange={(e) => edit({ postTo: e.target.value as PostTarget })}
-          >
-            <option value="body">{text.body}</option>
-            <option value="comment">{text.comment}</option>
-          </select>
-        </Field>
+        <div className="card">
+          <Field label={text.postTo}>
+            <select
+              value={rest.postTo}
+              onChange={(e) => edit({ postTo: e.target.value as PostTarget })}
+            >
+              <option value="body">{text.body}</option>
+              <option value="comment">{text.comment}</option>
+            </select>
+          </Field>
+        </div>
       </fieldset>
 
       {save.error !== null && <ErrorBox error={save.error} />}
-      <div className="actions sticky">
+      <div className="save-bar">
         <button type="submit" data-variant="primary" disabled={save.busy}>
           {save.busy ? text.saving : text.save}
         </button>
-        {saved && <span role="status">{text.saved}</span>}
+        {saved && (
+          <span role="status">
+            <Icon name="check" size={14} />
+            {text.saved}
+          </span>
+        )}
       </div>
 
-      <div className="danger">
+      <div className="actions">
         {remove.error !== null && <ErrorBox error={remove.error} />}
         <ConfirmButton
           message={text.removeMessage}

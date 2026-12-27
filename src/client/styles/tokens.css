@@ -1,0 +1,297 @@
+/*
+ * 撮った画像の色を正しく見られるよう、画面の枠は色味の無い灰色だけで作る。
+ * アクセントは、製版でカメラに写らない下書きに使う薄い青（non-photo blue）。
+ * 成功、注意、失敗の色と重ならないので、「次に押すところ」だけを示せる。
+ * 目印の形は撮影の枠の四隅で、components/Glyph.tsx に置く
+ */
+:root {
+  color-scheme: light;
+  --bg: #ffffff;
+  --side: #f4f4f4;
+  --raised: #ffffff;
+  --sunken: #f7f7f7;
+  --hover: rgb(0 0 0 / 0.045);
+  --active: rgb(0 0 0 / 0.08);
+  --line: #e2e2e2;
+  --line-strong: #cbcbcb;
+  --text: #1d1d1d;
+  --soft: #5c5c5c;
+  --faint: #6f6f6f;
+  --accent: #a4ddf0;
+  --accent-hover: #8fd2e9;
+  --accent-line: #6ab8d2;
+  --on-accent: #06303f;
+  --accent-text: #0b6785;
+  --accent-dim: rgb(74 176 212 / 0.16);
+  --good: #166a3c;
+  --warn: #875300;
+  --warn-dim: #fdf5e4;
+  --warn-line: #e8cf9a;
+  --bad: #bd2c1a;
+  --bad-dim: #fdf0ee;
+  --bad-line: #efbfb7;
+  --shadow: 0 12px 40px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.08);
+  --backdrop: rgb(0 0 0 / 0.28);
+  --token-comment: #717171;
+  --token-string: #166a3c;
+  --token-number: #9a4a00;
+  --token-keyword: #0b6785;
+  --token-type: #7a4a9e;
+  --token-call: #1d1d1d;
+
+  --mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans CJK JP", system-ui,
+    sans-serif;
+  color: var(--text);
+  background: var(--side);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1b1b1b;
+  --side: #151515;
+  --raised: #242424;
+  --sunken: #171717;
+  --hover: rgb(255 255 255 / 0.05);
+  --active: rgb(255 255 255 / 0.09);
+  --line: #2c2c2c;
+  --line-strong: #414141;
+  --text: #ebebeb;
+  --soft: #a8a8a8;
+  --faint: #8a8a8a;
+  --accent-hover: #bbe7f5;
+  --accent-line: #a4ddf0;
+  --on-accent: #08242e;
+  --accent-text: #a4ddf0;
+  --accent-dim: rgb(164 221 240 / 0.13);
+  --good: #7ed09c;
+  --warn: #e6bb63;
+  --warn-dim: #29241a;
+  --warn-line: #4d4126;
+  --bad: #ff8d7f;
+  --bad-dim: #2c1e1c;
+  --bad-line: #5c322c;
+  --shadow: 0 16px 48px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.05);
+  --backdrop: rgb(0 0 0 / 0.5);
+  --token-comment: #858585;
+  --token-string: #9fd6ae;
+  --token-number: #e9b98a;
+  --token-keyword: #a4ddf0;
+  --token-type: #cfb3ea;
+  --token-call: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1 {
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+h1:lang(en) {
+  text-wrap: balance;
+}
+h2,
+h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+h4 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--soft);
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+::selection {
+  background: var(--accent-dim);
+}
+.mono,
+code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+.muted {
+  color: var(--soft);
+}
+.faint {
+  color: var(--faint);
+}
+.nowrap {
+  white-space: nowrap;
+}
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spacer {
+  flex: 1;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  max-height: 420px;
+  font: 12px/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  background: var(--sunken);
+}
+summary {
+  cursor: pointer;
+}
+
+/* 絵 */
+.icon,
+.glyph,
+.mark {
+  flex: none;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.glyph,
+.mark {
+  stroke-width: 1.6;
+}
+.mark-check {
+  stroke: var(--accent-line);
+  stroke-width: 1.9;
+}
+.glyph[data-state="empty"] {
+  opacity: 0.45;
+}
+.glyph[data-state="queued"] .glyph-inner {
+  stroke-width: 2.6;
+}
+.glyph-check {
+  stroke-width: 1.9;
+  stroke-dasharray: 1;
+  animation: draw 320ms cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.glyph-fill {
+  fill: currentColor;
+  stroke: none;
+}
+.glyph-knockout {
+  stroke: var(--bg);
+  stroke-width: 1.9;
+}
+/* 動いている間は、四隅を順に光らせる */
+.glyph[data-state="running"] .glyph-corners path {
+  animation: chase 1.2s linear infinite;
+}
+.glyph[data-state="running"] .glyph-corners path:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.glyph[data-state="running"] .glyph-corners path:nth-child(4) {
+  animation-delay: 0.6s;
+}
+.glyph[data-state="running"] .glyph-corners path:nth-child(3) {
+  animation-delay: 0.9s;
+}
+@keyframes chase {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.22;
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+[data-state="running"] {
+  --state: var(--accent-text);
+}
+[data-state="posted"],
+[data-state="succeeded"] {
+  --state: var(--good);
+}
+[data-state="needs_attention"] {
+  --state: var(--warn);
+}
+[data-state="failed"] {
+  --state: var(--bad);
+}
+[data-state="queued"],
+[data-state="skipped"],
+[data-state="canceled"],
+[data-state="empty"] {
+  --state: var(--faint);
+}
+.glyph {
+  color: var(--state, currentColor);
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--state);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  /* 動きを止めても、動いていることは文字で分かる */
+  .glyph[data-state="running"] .glyph-corners path {
+    animation: none;
+  }
+}

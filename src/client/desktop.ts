@@ -55,3 +55,29 @@ export function routeExternalLinks(post: Post): void {
     true,
   );
 }
+
+/** ⌘ を使う OS か */
+export function isMac(): boolean {
+  return typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+}
+
+/** ショートカットの表記。macOS なら ⌘K、ほかは Ctrl+K */
+export function shortcut(key: string): string {
+  return isMac() ? `⌘${key}` : `Ctrl+${key}`;
+}
+
+/**
+ * macOS のデスクトップアプリは、閉じるなどの 3 つのボタンを画面の上に重ねて出す（tauri.conf.json の titleBarStyle）。
+ * その場所を空けられるよう、<html> に印を付ける。合言葉があるのはデスクトップアプリのときだけ
+ */
+export function markPlatform(): void {
+  if (!isMac() || apiToken() === null) return;
+  const root = document.documentElement;
+  const mark = (): void => {
+    // 全画面のときは、ボタンが隠れる
+    if (window.innerHeight >= window.screen.height) delete root.dataset.titlebar;
+    else root.dataset.titlebar = "overlay";
+  };
+  mark();
+  window.addEventListener("resize", mark);
+}

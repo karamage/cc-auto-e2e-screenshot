@@ -60,3 +60,19 @@ export function splitLines(text: string): string[] {
     .map((line) => line.trim())
     .filter((line) => line !== "");
 }
+
+const AGO_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["day", 86_400],
+  ["hour", 3600],
+  ["minute", 60],
+];
+
+/** 「3 時間前」。一覧で新しさを見比べるためのもので、正確な時刻は formatWhen で出す */
+export function formatAgo(iso: string, lang: Lang, now = Date.now()): string {
+  const seconds = Math.max(0, (now - Date.parse(iso)) / 1000);
+  const format = new Intl.RelativeTimeFormat(lang, { numeric: "auto", style: "short" });
+  for (const [unit, size] of AGO_UNITS) {
+    if (seconds >= size) return format.format(-Math.floor(seconds / size), unit);
+  }
+  return format.format(0, "second");
+}

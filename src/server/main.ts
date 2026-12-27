@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { DEFAULT_LANG, isLang, type Lang } from "../shared/i18n.ts";
+import { parseUiPrefs } from "../shared/ui.ts";
 import { createApp } from "./app.ts";
 import { ENV_LANG, parseCliArgs, type RunOptions, usage } from "./cli.ts";
 import { Playwright } from "./e2e/playwright.ts";
@@ -50,10 +51,21 @@ async function main(runtime: Runtime, options: RunOptions, lang: Lang): Promise<
   const ports = new PortPool((port) => runtime.isPortFree(port));
   const service = new RunService({ runner, home, repos, runs, playwright, ports, system });
   const langFile = join(home, "lang");
+  const uiFile = join(home, "ui.json");
 
   const app = createApp({
     ...{ runner, home, repos, runs, service, playwright, system },
     lang: { load: () => readOrNull(langFile), save: (value) => writeAtomic(langFile, value) },
+    ui: {
+      load: async () => {
+        try {
+          return parseUiPrefs(JSON.parse((await readOrNull(uiFile)) ?? "null"));
+        } catch {
+          return parseUiPrefs(null);
+        }
+      },
+      save: (prefs) => writeAtomic(uiFile, `${JSON.stringify(prefs, null, 2)}\n`),
+    },
     clientDir: options.clientDir ?? DEV_CLIENT_DIR,
     staticFiles: runtime.staticFiles,
     token: process.env[PRIVATE_ENV] ?? null,

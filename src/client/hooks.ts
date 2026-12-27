@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isActive, type Run } from "../shared/types.ts";
 import { api } from "./api.ts";
 
@@ -54,6 +54,17 @@ export function useLoad<T>(
   // key が変わった直後の描画で、前の key のデータを出さない
   const current = state.key === key ? state : { data: null, error: null };
   return { data: current.data, error: current.error, reload };
+}
+
+export function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", listener);
+      return () => media.removeEventListener("change", listener);
+    },
+    () => window.matchMedia(query).matches,
+  );
 }
 
 /** ボタンから始める処理。動いている間は busy になり、失敗は error に入る */

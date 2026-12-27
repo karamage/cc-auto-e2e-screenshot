@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The splash screen needs no permissions; the app UI is served by the bundled local server and does not use Tauri APIs.",
+  "description": "The app draws its own title bar, so the splash screen and the UI served by the bundled local server may move and zoom the window. Nothing else is allowed.",
   "windows": ["main"],
-  "permissions": []
+  "remote": { "urls": ["http://127.0.0.1:*"] },
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
 }

@@ -1,0 +1,231 @@
+/* 撮った画像 */
+.sheet {
+  display: grid;
+  gap: 26px;
+}
+.sheet article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.sheet-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(240px, 1fr);
+  gap: 18px;
+  /* 横にスクロールする枠は上下も切り取る。ホバーの四隅が欠けない分だけ広げる */
+  margin: -6px -8px 0;
+  padding: 8px 8px 6px;
+  overflow-x: auto;
+}
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 24px 18px;
+}
+.frame button {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  font-weight: 400;
+  border: 0;
+  border-radius: 3px;
+  background: var(--sunken);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: zoom-in;
+}
+.frame button:disabled {
+  cursor: default;
+}
+.frame button[data-loading] {
+  animation: chase 1.6s linear infinite;
+}
+/* 縦に長い画像は上から見せる */
+.frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  border-radius: inherit;
+}
+/* 選ぼうとしている画像を、撮影の枠で囲む */
+.frame button::after {
+  --corner: linear-gradient(var(--accent-line), var(--accent-line));
+  content: "";
+  position: absolute;
+  inset: -5px;
+  background:
+    var(--corner) 0 0 / 16px 2px,
+    var(--corner) 0 0 / 2px 16px,
+    var(--corner) 100% 0 / 16px 2px,
+    var(--corner) 100% 0 / 2px 16px,
+    var(--corner) 0 100% / 16px 2px,
+    var(--corner) 0 100% / 2px 16px,
+    var(--corner) 100% 100% / 16px 2px,
+    var(--corner) 100% 100% / 2px 16px;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transform: scale(1.02);
+  transition:
+    opacity 120ms,
+    transform 160ms ease-out;
+  pointer-events: none;
+}
+.frame button:not(:disabled):hover::after,
+.frame button:focus-visible::after {
+  opacity: 1;
+  transform: none;
+}
+.frame button:focus-visible {
+  outline: 0;
+}
+.frame figcaption {
+  padding-top: 9px;
+  font-size: 12px;
+  color: var(--soft);
+}
+
+/* 大きく見る。画像だけを見られるよう、テーマによらず暗くする */
+.viewer {
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  color: #ebebeb;
+  border: 0;
+  border-radius: 0;
+  background: #141414;
+  --text: #ebebeb;
+  --soft: #a8a8a8;
+  --faint: #8a8a8a;
+  --hover: rgb(255 255 255 / 0.07);
+  --active: rgb(255 255 255 / 0.12);
+  --raised: #3a3a3a;
+  --line: #2c2c2c;
+  --accent-line: #a4ddf0;
+}
+.viewer-body {
+  position: relative;
+  display: grid;
+  grid-template: 48px minmax(0, 1fr) auto / minmax(0, 1fr);
+  height: 100%;
+  outline: 0;
+}
+.viewer header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+:root[data-titlebar="overlay"] .viewer header {
+  padding-left: 88px;
+}
+.viewer-title {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.viewer-title code {
+  color: var(--faint);
+}
+.viewer-stage {
+  display: flex;
+  justify-content: safe center;
+  gap: 20px;
+  min-height: 0;
+  padding: 22px 64px;
+}
+.viewer-stage figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+.viewer-stage img {
+  display: block;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.viewer-stage figcaption {
+  flex: none;
+  color: var(--soft);
+}
+.viewer-stage[data-actual] {
+  overflow: auto;
+}
+.viewer-stage[data-actual] figure {
+  flex: none;
+  justify-content: flex-start;
+}
+.viewer-stage[data-actual] img {
+  max-width: none;
+  max-height: none;
+}
+.viewer-move:not(:disabled) {
+  position: absolute;
+  top: 50%;
+  width: 40px;
+  height: 56px;
+  padding: 0;
+  color: var(--soft);
+  border: 0;
+  background: transparent;
+}
+.viewer-move:not(:disabled):hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.viewer-move[data-side="left"] {
+  left: 12px;
+}
+.viewer-move[data-side="right"] {
+  right: 12px;
+}
+.viewer-strip {
+  display: flex;
+  gap: 10px;
+  justify-content: safe center;
+  padding: 12px 20px 16px;
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+}
+.viewer-strip button {
+  flex: none;
+  width: 96px;
+  height: 60px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 3px;
+  opacity: 0.5;
+}
+.viewer-strip button:hover {
+  opacity: 0.85;
+}
+.viewer-strip button[aria-current] {
+  opacity: 1;
+  box-shadow:
+    0 0 0 2px #141414,
+    0 0 0 4px var(--accent-line);
+}
+.viewer-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
