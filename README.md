@@ -3,7 +3,7 @@
 
   <h1>CC Auto E2E Screenshot</h1>
 
-  <p>Pick a pull request. AI writes Playwright E2E tests for the screens it changes, runs them on your machine, and posts the screenshots to the PR.</p>
+  <p>Select a pull request, and AI generates Playwright E2E tests for the changed screens, runs them locally, and posts the screenshots to the PR.</p>
 
   <p>
     <a href="https://karamage.github.io/cc-auto-e2e-screenshot/">Website</a> ·
@@ -11,127 +11,125 @@
     <a href="README.ja.md">日本語の README</a>
   </p>
 
-  <img src="assets/screenshot.png" alt="A pull request in the app: the screenshots in light and dark in the center, and what the AI did on the right">
+  <img src="assets/screenshot.png" alt="Pull request view in the app showing light and dark screenshots in the center and AI activity on the right">
 </div>
 
-CC Auto E2E Screenshot is an open-source desktop app for macOS and Linux that automates pull request visual verification with Playwright. It uses the [Claude Code](https://claude.com/claude-code) and [GitHub CLI](https://cli.github.com) you already have on your machine. It works with any repository that contains a web app, and the repository itself needs no setup.
+CC Auto E2E Screenshot is an open-source desktop app for macOS and Linux that automates visual verification for pull requests. Using your local [Claude Code](https://claude.com/claude-code) and [GitHub CLI](https://cli.github.com), it writes and runs Playwright E2E tests for any repository containing a web app, with no repository setup required.
 
 > [!WARNING]
-> Running a pull request executes its code on your computer with your user's permissions, without a sandbox. Only run pull requests whose authors you trust, or whose diff you have read. See [SECURITY.md](SECURITY.md).
+> Running a pull request executes its code on your machine with your user permissions and without a sandbox. Only run pull requests from authors you trust or whose diff you have reviewed. See [SECURITY.md](SECURITY.md) for details.
 
 > [!NOTE]
-> This is an independent project, not affiliated with or endorsed by Anthropic. Screenshots are posted from **your** GitHub account, and Claude usage counts against **your** plan or API key.
+> This is an independent project and is not affiliated with or endorsed by Anthropic. Screenshots are posted from your GitHub account, and Claude usage counts against your own plan or API key.
 
-## How it works
+## Requirements and Installation
 
-Writing the tests, running them, and posting to the PR are separate steps, so you can read what the tests do before anything runs and check the screenshots before anything is posted. You can also chain the steps.
-
-**Create tests**
-
-1. **Fetch the PR** into a git worktree that only this app uses. Your own working files and branches are not touched.
-2. **Find out how to run the app.** On the first run, Claude reads the repository and works out the setup and start commands. They are saved, and you can edit them. Claude never changes the ones you edited.
-3. **Write the tests.** Claude reads the diff, decides which screens a reviewer needs to see, and writes Playwright tests for them. API calls to servers outside the app are mocked.
-4. **Review the tests.** A second Claude session looks for missing screens and wrong mocks. You can turn this off.
-
-The PR page then lists every screen with the steps, the checks, and the data it uses. The code is in the next tab. Ask for changes in your own words in the panel on the right, or update the tests after a new push.
-
-**Run**
-
-1. **Install dependencies** in the worktree. This is skipped when they have not changed since the last run.
-2. **Run and capture.** The app is started, and the tests take the screenshots.
-
-The PR page then shows the screenshots. Click one to enlarge it, move between screens and variants with the arrow keys, and press C to see the variants side by side.
-
-**When something fails**
-
-A **Fix with AI** button appears next to the failed job. The AI does nothing until you press it. Claude then reads the log of the failed job, finds the cause, fixes it once, and tries again. If it fails again, you can press the button again.
-
-- If writing the tests failed, Claude writes them again, taking the reason into account.
-- If the dependencies cannot be installed, the app does not start, or a test fails, Claude decides whether the tests, the PR or the environment is to blame. It fixes the tests, or the way the app is run (setup and start commands, environment variables, and so on).
-- If the PR seems to have a bug, or no change to the way the app is run would help, it changes nothing and tells you why.
-
-**Post to PR**
-
-The screenshots go into the PR description or a comment. Posting again replaces the previous section and leaves the rest of the description as it is.
-
-Nothing is posted if the tests still fail, or if someone pushed to the PR after the capture. The app tells you why instead. If the PR seems to have a bug, the app stops and tells you before posting, even if you chained the steps. If the PR changes nothing visible, no tests are written.
-
-## Install
-
-You need:
+Make sure you have the following installed:
 
 - macOS 11 or later, or x86_64 Linux
 - [git](https://git-scm.com) and [Node.js](https://nodejs.org) (including npm)
-- [GitHub CLI](https://cli.github.com), signed in with `gh auth login`. It must support `gh pr edit --attach`
-- [Claude Code](https://claude.com/claude-code), signed in. It must support `--restricted`
+- [GitHub CLI](https://cli.github.com) signed in with `gh auth login` (must support `gh pr edit --attach`)
+- [Claude Code](https://claude.com/claude-code) signed in (must support `--restricted`)
 
-Download the app from the [latest release](https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest). On macOS, open the DMG and drag the app to Applications.
+Download the app from the [latest release](https://github.com/karamage/cc-auto-e2e-screenshot/releases/latest). On macOS, open the DMG and drag the app into Applications. Playwright and Chromium are installed automatically into the app's data directory on the first run.
 
-Playwright and Chromium are installed into the app's data directory on the first run.
+## Quick Start
 
-## Use
+1. Click **Add repository** and enter `owner/repo`, a GitHub URL, or the path to a local clone. You can register multiple repositories. Use a local path if the app needs git-ignored files such as `.env.local`.
+2. Select a pull request and click **Create tests**. You can filter the PR list by label or author, hide drafts, and add custom instructions such as "also capture the error state".
+3. Review the generated tests and click **Run and capture**.
+4. Inspect the captured screenshots and click **Post to PR**.
 
-1. Press **Add repository** and enter `owner/repo`, a GitHub URL, or the path of a local clone. You can add as many as you like. Use a path if the app needs git-ignored files such as `.env.local` from your clone.
-2. Choose a pull request (you can filter the list by label or author, and hide drafts) and press **Create tests**. You can add instructions, such as "also capture the error state".
-3. Read what the tests do, then press **Run and capture**.
-4. Check the screenshots, then press **Post to PR**.
+Once tests are created, the PR page lists each screen's steps, checks, and test data, with the test code in the adjacent tab. You can request changes in plain language from the right panel or update the tests after new commits are pushed.
 
-### Jobs
+After capture, click any screenshot to enlarge it. Use the arrow keys to move between screens and variants, and press `C` to compare variants side by side.
 
-While a job is in progress you can see its current step, what it is doing right now, and the state of each test. **Jobs** in the top bar lists the jobs of all repositories. Open one to read its log, filtered by progress, AI messages, AI actions, or command output. You can stop a job, run it again, or delete its record. Two jobs run at a time, and the rest wait in line. You get a notification when a job finishes.
+## How It Works
 
-### Keyboard and appearance
+Creating tests, running them, and posting to the PR are independent steps. You can inspect the test plan before running anything and verify the screenshots before posting, or chain multiple steps together when needed.
 
-| Key | What it does |
+### 1. Create Tests
+
+The app checks out the pull request into a dedicated git worktree, leaving your working files and branches untouched. On the first run, Claude inspects the repository to determine the setup and start commands and saves them. You can edit these commands at any time, and Claude never overwrites manual edits.
+
+Next, Claude reads the PR diff, selects the screens reviewers need to see, and generates Playwright tests with external API calls mocked. A second Claude session then reviews the tests for missed screens and incorrect mocks and fixes them as needed; you can disable this review step in settings. No tests are generated for PRs without visible UI changes.
+
+### 2. Run and Capture
+
+The app installs dependencies in the worktree, starts the web app, executes the Playwright tests, and captures screenshots. Dependency installation is skipped when nothing has changed since the last run.
+
+### 3. Post to PR
+
+Screenshots are posted either to the PR description or as a comment. Posting again updates only the existing screenshot section and leaves the rest of the PR description intact.
+
+As a safeguard, nothing is posted if tests are still failing or if new commits were pushed after capture; the app reports why instead. If the PR appears to contain a bug, the app stops and notifies you before posting even when steps are chained.
+
+### 4. Fix with AI on Failure
+
+When a job fails, a **Fix with AI** button appears next to it. The AI takes no action until you click the button. When triggered, Claude reads the failure log, diagnoses the cause, applies one fix, and retries the job. If it fails again, you can trigger another pass.
+
+If test creation failed, Claude rewrites the tests based on the failure reason. If dependency installation, app startup, or a test run failed, Claude determines whether the cause lies in the tests, the PR, or the environment, then updates either the tests or the launch settings (setup/start commands, environment variables, and so on). If the PR itself appears to have a bug or changing launch settings would not resolve the failure, Claude makes no changes and explains why.
+
+## Features and Configuration
+
+### Job Management
+
+While a job runs, you can monitor its current step, active task, and per-test status in real time. Opening **Jobs** in the top bar lists jobs across all repositories, and opening a job lets you filter its log by progress, AI messages, AI actions, or command output.
+
+From the list or detail view, you can stop a running job, re-run it, or delete its record. Up to two jobs run concurrently while the rest wait in a queue, and you receive a notification when a job finishes.
+
+### Keyboard Shortcuts and Appearance
+
+| Key | Action |
 | --- | --- |
-| ⌘K | Find a pull request, repository, job or action |
-| ⌘L | Write to the AI, on a pull request |
-| ⌘Enter | Send what you wrote |
-| ⌘B | Show or hide the sidebar |
+| ⌘K | Search pull requests, repositories, jobs, and actions |
+| ⌘L | Focus the AI instruction field on a pull request |
+| ⌘Enter | Send the instruction |
+| ⌘B | Toggle the sidebar |
 
-On Linux, use Ctrl instead of ⌘. Choose the theme (light, dark, or match system) and the language at the bottom right.
+On Linux, use `Ctrl` instead of `⌘`. You can switch the theme (light, dark, or match system) and interface language from the bottom-right corner.
 
-### Repository settings
+### Repository Settings
 
-| Setting | What it does |
+| Setting | Description |
 | --- | --- |
-| Running the app | Setup command, start command, URL, port, environment variables, and files to copy from your clone |
-| Viewport | Size of the browser window |
-| Variants | Capture every screen under several conditions, such as light and dark, two languages, or desktop and mobile. They appear side by side in the PR |
-| Instructions | Anything Claude should know about this repository, such as how to sign in |
-| Review the tests | Turn the second Claude session on or off |
-| Model | The Claude model to use. Choose Opus, Sonnet, Haiku or Fable, or enter a model ID |
+| Running the app | Setup command, start command, URL, port, environment variables, and files to copy from a local clone |
+| Viewport | Browser window width and height |
+| Variants | Capture each screen under multiple conditions (such as light/dark themes, locales, or desktop/mobile widths), displayed side by side in the PR |
+| Instructions | Repository-specific guidance for Claude, such as how to sign in |
+| Review the tests | Enable or disable the second Claude review session |
+| Model | Claude model to use: choose Opus, Sonnet, Haiku, or Fable, or enter a custom model ID |
 | Where to post | PR description or comment |
 
-## Where data is kept
+## Data Storage
 
-Everything is in `~/.config/cc-auto-e2e-screenshot/`. Set `CC_AUTO_E2E_HOME` to move it.
+All application data is stored in `~/.config/cc-auto-e2e-screenshot/`. Set the `CC_AUTO_E2E_HOME` environment variable to use a different directory.
 
 | Path | Contents |
 | --- | --- |
-| `ui.json` | Theme and panel sizes |
-| `repos.json` | Repositories and their settings, including the environment variables you enter |
-| `repos/` | Clones made by the app |
-| `worktrees/` | One worktree per PR, removed after the PR is closed |
-| `playwright/` | Playwright, and the tests written for each PR |
-| `runs/` | Logs and screenshots of the last 100 runs |
+| `ui.json` | Theme and panel widths |
+| `repos.json` | Registered repositories and settings, including configured environment variables |
+| `repos/` | Git clones managed by the app |
+| `worktrees/` | One worktree per PR, removed once the PR is closed |
+| `playwright/` | Playwright installation and tests generated per PR |
+| `runs/` | Logs and screenshots for the last 100 runs |
 
-## Develop
+## Development
 
-You need [Bun](https://bun.sh), and Rust to build the desktop app.
+Development requires [Bun](https://bun.sh). Building the desktop app also requires Rust.
 
 ```sh
 bun install
 bun run start          # build the UI and open the app in your browser
-bun run check          # types, lint, format, tests
+bun run check          # typecheck, lint, format check, and tests
 bun run app:dev        # run as a desktop app
 bun run app:dmg        # build an unsigned DMG
-bun run release:mac    # build signed and notarized DMGs (needs a Developer ID)
+bun run release:mac    # build signed and notarized DMGs (requires a Developer ID)
 ```
 
-To work on the UI, run `bun run dev:server` and `bun run dev:client` side by side.
+When developing the UI, run `bun run dev:server` and `bun run dev:client` side by side.
 
-The desktop app is a [Tauri](https://tauri.app) shell that starts a small server as a sidecar. The server is a [Hono](https://hono.dev) app bundled into one file and run by [txiki.js](https://github.com/saghul/txiki.js), so the app stays small. The same server runs on Bun during development.
+The desktop app uses a [Tauri](https://tauri.app) shell that launches a lightweight server as a sidecar. The server is built with [Hono](https://hono.dev), bundled into a single file, and executed on [txiki.js](https://github.com/saghul/txiki.js) to keep the binary small. During development, the same server runs on Bun.
 
 ## License
 
